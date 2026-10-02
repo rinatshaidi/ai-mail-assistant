@@ -1,117 +1,39 @@
-[Back to main README](../README.md) | [Docs Guide](README.md) | [Deployment](deployment.md) | [Security](security.md) | [Roadmap](project-roadmap.md)
+# RI Assistant architecture
 
-# AI Mail Assistant Architecture
+RI Executive Assistant is a hybrid system: n8n operates integrations and scheduling; `ri-assistant-core` handles bounded conversational state and natural-language action interpretation.
 
-## Scope
+## Runtime components
 
-This document uses only what is confirmed by the public-safe workflow and the historical audit notes used to prepare it.
+| Component | Responsibility |
+| --- | --- |
+| Existing Telegram bot | Text and voice user interface |
+| n8n Telegram Intake | Receives messages, transcribes voice, loads calendar context, routes actions and confirms results |
+| Google Calendar | Source of events and destination for calendar actions |
+| `ri-assistant-core` | Responses API interpretation, edit target context, plan context and deterministic free-slot calculations |
+| Morning Calendar Brief | At 08:00 Moscow time, builds a compact schedule for the day |
+| Mail Brief | Collects metadata from Gmail and IMAP, uses an n8n Data Table ledger, and renders the 08:05 executive mail brief |
+| IMAP status tracker | Isolated health and reply-status support for IMAP sources |
 
-The historical workflow name inside `n8n` is `Mail Agent`.
+## Calendar path
 
-## System In One View
+1. Telegram text and voice converge into one normalized request.
+2. n8n loads a calendar window based on the requested date.
+3. The core returns a structured action: create, update, cancel, search, day plan, task proposal or clarify.
+4. n8n validates action data and performs the Google Calendar operation.
+5. Telegram receives a short confirmation or a list of results.
 
-![AI Mail Assistant architecture diagram](architecture-diagram.svg)
+Explicit Russian dates, numeric dates, today, tomorrow and the day after tomorrow are parsed deterministically. Requests such as “покажи свободное время”, “найди свободный слот” and “выдели свободное окно” return available intervals from 08:00 to 23:00 with a 30-minute buffer around timed events.
 
-Text version:
+## Mail path
 
-1. One of three inbox triggers receives a new email.
-2. The workflow normalizes the email fields.
-3. It checks whether an attachment exists.
-4. Spreadsheet and PDF files go through different extraction paths.
-5. Email and attachment content are merged.
-6. One AI branch builds an executive summary.
-7. Another AI branch builds structured register JSON.
-8. Telegram gets the summary. Google Sheets gets the register row.
+1. Gmail and IMAP metadata are collected independently.
+2. A failed source is recorded; it does not stop the other source or the brief renderer.
+3. Metadata is classified into Important, Medium and Other.
+4. The ledger retains reply state for Important and Medium messages.
+5. The 08:05 brief reports Awaiting Reply and labels unavailable sources as incomplete data.
 
-## Main Components
+No email body or attachment is persisted by the published design. The assistant never sends email.
 
-- `n8n` runs the workflow.
-- Three IMAP triggers handle inbound mail.
-- File extraction nodes process PDF and spreadsheet attachments.
-- One OpenAI branch creates a human summary.
-- Another OpenAI branch creates structured register data.
-- Google Sheets stores the final register row.
-- Telegram receives the final summary.
+## Boundaries
 
-## Workflow Stages
-
-### 1. Intake
-
-The historical workflow starts from three separate IMAP triggers.
-
-That tells us the project was designed for more than one inbox, not for a single mailbox only.
-
-### 2. Normalization
-
-A `Set` node normalizes the main email fields before later steps use them.
-
-This keeps the rest of the workflow more stable.
-
-### 3. Attachment Routing
-
-The workflow checks for an attachment.
-
-If an attachment exists:
-
-- spreadsheet files go into extraction and aggregation;
-- PDF files go into text extraction.
-
-If no attachment exists, the email can still continue through the workflow.
-
-### 4. Merge Step
-
-The email content and the extracted attachment content are merged into one payload.
-
-This is important because both AI branches need the same context.
-
-### 5. Two AI Branches
-
-The workflow creates two different outputs from the same message:
-
-- a short executive summary for Telegram;
-- a structured JSON payload for a mail register.
-
-This makes the workflow useful for both fast reading and later reporting.
-
-## Important Hardening Change
-
-One real fix matters a lot in this project.
-
-The older design sent the Google Sheets append result into the same Telegram node used for the executive summary branch.
-
-That design was brittle.
-
-The GitHub-ready version removed that broken path, so the summary branch and the register branch are no longer mixed together in the wrong place.
-
-## Structured Register Role
-
-The structured branch fills business-friendly fields such as:
-
-- date and sender;
-- subject and category;
-- priority and document type;
-- organization and amount;
-- summary and deadline;
-- status, reply status, work status, and comment.
-
-This makes the workflow more useful than a simple mail summary bot.
-
-## Why This Architecture Is Strong
-
-- It separates intake, extraction, AI generation, and final delivery.
-- It uses one source email for two useful outputs.
-- It supports attachment-aware routing.
-- It stores structured business data, not only chat output.
-- It shows real workflow repair work, not only a greenfield demo.
-
-## Public Limits
-
-This repository does not include:
-
-- real mailbox addresses;
-- live credentials;
-- live sheet identifiers;
-- private audit exports;
-- end-to-end proof of a fresh successful live run in the audited environment.
-
-That limit is intentional for the public version.
+The production service runs on an isolated Docker network. Credentials remain in n8n and the private environment; the core receives only task data necessary to resolve a request. The repository snapshots remove credentials, runtime state and personal identifiers.

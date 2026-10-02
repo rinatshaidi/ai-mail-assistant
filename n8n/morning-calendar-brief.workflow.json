@@ -1,0 +1,262 @@
+{
+  "name": "RI Assistant — Morning Calendar Brief",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "rinshaydi@gmail.com",
+          "mode": "list",
+          "cachedResultName": "rinshaydi@gmail.com"
+        },
+        "timeMin": "={{ $now.startOf(\"day\") }}",
+        "timeMax": "={{ $now.endOf(\"day\") }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        0
+      ],
+      "name": "Get many events",
+      "alwaysOutputData": true,
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const tz = 'Europe/Moscow';\nconst items = $input.all().map(x => x.json).filter(x => x.start);\nconst timed = items.filter(x => x.start.dateTime).sort((a,b) => String(a.start.dateTime).localeCompare(String(b.start.dateTime)));\nconst allDay = items.filter(x => !x.start.dateTime);\nconst clock = value => new Intl.DateTimeFormat('ru-RU', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));\nconst lines = ['📅 План на сегодня'];\nif (!items.length) {\n  lines.push('', 'Событий не запланировано.', '', 'Свободные окна: 08:00–23:00.');\n} else {\n  lines.push('');\n  for (const e of timed) lines.push('• ' + clock(e.start.dateTime) + ' — ' + (e.summary || 'Без названия'));\n  for (const e of allDay) lines.push('• В течение дня — ' + (e.summary || 'Без названия'));\n  const busy = timed.map(e => ({ start: new Date(e.start.dateTime), end: new Date(e.end.dateTime || e.start.dateTime) }));\n  const windows = [];\n  let cursor = 8 * 60;\n  const endDay = 23 * 60;\n  for (const e of busy) {\n    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(e.start);\n    const start = Number(p.find(v => v.type === 'hour').value) * 60 + Number(p.find(v => v.type === 'minute').value);\n    const pe = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(e.end);\n    const end = Number(pe.find(v => v.type === 'hour').value) * 60 + Number(pe.find(v => v.type === 'minute').value);\n    if (start > cursor) windows.push(String(Math.floor(cursor / 60)).padStart(2,'0') + ':' + String(cursor % 60).padStart(2,'0') + '–' + String(Math.floor(start / 60)).padStart(2,'0') + ':' + String(start % 60).padStart(2,'0'));\n    cursor = Math.max(cursor, end);\n  }\n  if (cursor < endDay) windows.push(String(Math.floor(cursor / 60)).padStart(2,'0') + ':' + String(cursor % 60).padStart(2,'0') + '–23:00');\n  lines.push('', 'Свободные окна: ' + (windows.length ? windows.join(', ') : 'нет') + '.');\n}\nreturn [{ json: { text: lines.join('\\n') } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.RI_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        0
+      ],
+      "name": "Send a text message",
+      "webhookId": "68e14383-24ec-43be-85c0-2fe662dbe7db",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        {
+          "node": "Get many events",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get many events": {
+      "main": [
+        {
+          "node": "Code in JavaScript",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        {
+          "node": "Send a text message",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Europe/Moscow",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "oSwxa849eJWEP3AK",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "activeVersionId": "c21964a1-7c1f-474a-8535-bded7420d5e7",
+  "versionCounter": 14,
+  "triggerCount": 1,
+  "activeVersion": {
+    "workflowId": "ZTQTdqkrlG1xIyFJ",
+    "nodes": [
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "triggerAtHour": 8
+              }
+            ]
+          }
+        },
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "name": "Schedule Trigger"
+      },
+      {
+        "parameters": {
+          "operation": "getAll",
+          "calendar": {
+            "__rl": true,
+            "value": "rinshaydi@gmail.com",
+            "mode": "list",
+            "cachedResultName": "rinshaydi@gmail.com"
+          },
+          "timeMin": "={{ $now.startOf(\"day\") }}",
+          "timeMax": "={{ $now.endOf(\"day\") }}",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.googleCalendar",
+        "typeVersion": 1.3,
+        "position": [
+          208,
+          0
+        ],
+        "name": "Get many events",
+        "alwaysOutputData": true,
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const tz = 'Europe/Moscow';\nconst items = $input.all().map(x => x.json).filter(x => x.start);\nconst timed = items.filter(x => x.start.dateTime).sort((a,b) => String(a.start.dateTime).localeCompare(String(b.start.dateTime)));\nconst allDay = items.filter(x => !x.start.dateTime);\nconst clock = value => new Intl.DateTimeFormat('ru-RU', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));\nconst lines = ['📅 План на сегодня'];\nif (!items.length) {\n  lines.push('', 'Событий не запланировано.', '', 'Свободные окна: 08:00–23:00.');\n} else {\n  lines.push('');\n  for (const e of timed) lines.push('• ' + clock(e.start.dateTime) + ' — ' + (e.summary || 'Без названия'));\n  for (const e of allDay) lines.push('• В течение дня — ' + (e.summary || 'Без названия'));\n  const busy = timed.map(e => ({ start: new Date(e.start.dateTime), end: new Date(e.end.dateTime || e.start.dateTime) }));\n  const windows = [];\n  let cursor = 8 * 60;\n  const endDay = 23 * 60;\n  for (const e of busy) {\n    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(e.start);\n    const start = Number(p.find(v => v.type === 'hour').value) * 60 + Number(p.find(v => v.type === 'minute').value);\n    const pe = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(e.end);\n    const end = Number(pe.find(v => v.type === 'hour').value) * 60 + Number(pe.find(v => v.type === 'minute').value);\n    if (start > cursor) windows.push(String(Math.floor(cursor / 60)).padStart(2,'0') + ':' + String(cursor % 60).padStart(2,'0') + '–' + String(Math.floor(start / 60)).padStart(2,'0') + ':' + String(start % 60).padStart(2,'0'));\n    cursor = Math.max(cursor, end);\n  }\n  if (cursor < endDay) windows.push(String(Math.floor(cursor / 60)).padStart(2,'0') + ':' + String(cursor % 60).padStart(2,'0') + '–23:00');\n  lines.push('', 'Свободные окна: ' + (windows.length ? windows.join(', ') : 'нет') + '.');\n}\nreturn [{ json: { text: lines.join('\\n') } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          416,
+          0
+        ],
+        "name": "Code in JavaScript"
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $env.RI_TELEGRAM_CHAT_ID }}",
+          "text": "={{ $json.text }}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          624,
+          0
+        ],
+        "name": "Send a text message",
+        "webhookId": "68e14383-24ec-43be-85c0-2fe662dbe7db",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      }
+    ],
+    "connections": {
+      "Schedule Trigger": {
+        "main": [
+          {
+            "node": "Get many events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get many events": {
+        "main": [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Code in JavaScript": {
+        "main": [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Rinat Shaidi",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "workflowId": "ZTQTdqkrlG1xIyFJ",
+        "event": "activated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      },
+      {
+        "workflowId": "ZTQTdqkrlG1xIyFJ",
+        "event": "activated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      },
+      {
+        "workflowId": "ZTQTdqkrlG1xIyFJ",
+        "event": "deactivated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      },
+      {
+        "workflowId": "ZTQTdqkrlG1xIyFJ",
+        "event": "deactivated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      }
+    ]
+  },
+  "_exportNote": "Sanitized production snapshot. Configure n8n credentials and RI_TELEGRAM_CHAT_ID before activation."
+}

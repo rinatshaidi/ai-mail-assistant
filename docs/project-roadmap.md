@@ -1,31 +1,21 @@
-[Back to main README](../README.md) | [Docs Guide](README.md) | [Architecture](architecture.md) | [Deployment](deployment.md) | [Security](security.md)
+[Back to main README](../README.md)
 
-# AI Mail Assistant Roadmap
+# Roadmap
 
-## Goal
+## Reliability first
 
-Keep the repository strong, honest, and easy to review.
+- Verify Calendar Brief and Mail Brief delivery over consecutive days after credential renewals.
+- Keep Gmail and each IMAP source independently observable in the brief.
+- Add focused end-to-end checks for Telegram webhook registration after controlled n8n restarts.
 
-The goal is not to make it bigger. The goal is to make it clearer.
+## Assistant capability
 
-## Now
+- Improve target matching when similarly named calendar events exist.
+- Add explicit proposal confirmation for multi-task day plans.
+- Add route and location-aware planning only after the calendar read/update layer remains stable.
 
-The repository already includes:
+## Out of scope until a separate decision
 
-- one real sanitized `n8n` workflow;
-- a public-safe README;
-- focused architecture, deployment, and security docs.
-
-## Next Most Useful Improvements
-
-- add a short sanitized case study about the broken `Google Sheets -> Telegram` path and its fix;
-- add a safe import checklist for `n8n`;
-- add one sanitized screenshot only after a separate review;
-- add a validation note only after a fresh real rerun is safely confirmed.
-
-## What Will Not Be Done
-
-- no fake sample emails;
-- no invented integrations;
-- no private mailbox mapping;
-- no production claims without evidence.
+- Sending email on RI's behalf.
+- Long-term personal-memory storage.
+- Replacing the existing Telegram bot.

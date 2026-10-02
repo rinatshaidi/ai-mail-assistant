@@ -37,3 +37,7 @@ ri-assistant-core/attach-network.sh
 ri-assistant-core/network-check.sh
 ri-assistant-core/configure-n8n-core-key.sh
 ri-assistant-core/acceptance.py
+
+# Private recovery artifacts
+recovery-local/
+ri-assistant-core/app/*.bak

@@ -1,0 +1,1802 @@
+{
+  "name": "RI Assistant — Telegram Intake",
+  "description": "Voice calendar assistant with real day-slot planning.",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1760,
+        160
+      ],
+      "name": "Telegram Trigger",
+      "webhookId": "1548b849-a2ac-45fa-9f93-ca00c9f55aef",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $node[\"Telegram Trigger\"].json.message.voice.file_id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1504,
+        160
+      ],
+      "name": "Get Telegram voice",
+      "webhookId": "b2a0ea83-ff8d-4398-8e10-1d0384fb12d3",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "transcribe",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -1264,
+        160
+      ],
+      "name": "Transcribe voice",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "rinshaydi@gmail.com",
+          "mode": "list",
+          "cachedResultName": "rinshaydi@gmail.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.calendarTimeMin }}",
+        "timeMax": "={{ $json.calendarTimeMax }}",
+        "options": {
+          "orderBy": "startTime",
+          "recurringEventHandling": "expand"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        -1008,
+        160
+      ],
+      "name": "Read calendar context",
+      "alwaysOutputData": true,
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $('Normalize user input').first().json;\nconst calendar = items.map(i=>i.json).filter(e=>e && e.id && e.start && e.end).map(e=>({\nevent_id:e.id,title:e.summary || 'Без названия',start:e.start.dateTime || e.start.date || '',\nend:e.end.dateTime || e.end.date || '',location:e.location || ''}));\nreturn [{json:{...input,calendar}}];"
+      },
+      "name": "Build calendar context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -768,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ri-assistant-core:8080/v1/voice/interpret",
+        "sendHeaders": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chatId, transcript: $json.transcript, calendar: $json.calendar, timezone: \"Europe/Moscow\" }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "name": "Core interpret voice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -528,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const action = $json.action;\nconst args = $json.arguments || {};\nconst allowed = new Set(['calendar_create','calendar_update','calendar_cancel','calendar_search','day_plan','day_task_create','note_save','clarify']);\nif (!allowed.has(action)) return [{json:{action:'clarify',chatId:'',reply:'Не удалось безопасно определить действие. Скажите задачу ещё раз.'}}];\nconst context = $('Build calendar context').first().json;\nconst chatId = String(context.chatId);\nconst eventId = args.event_id || '';\nconst known = context.calendar.find(event => event.event_id === eventId);\nconst base = { action, chatId, title: args.title || (known?.title || ''), start: args.start || (known?.start || ''), end: args.end || (known?.end || ''), location: args.location || (known?.location || ''), eventId, date: args.date || '', tasks: args.tasks || [], reply: args.question || '' };\nif (action === 'calendar_update' && known && args.start && !args.end) {\n const oldStart=DateTime.fromISO(known.start,{zone:'Europe/Moscow'});\n const oldEnd=DateTime.fromISO(known.end,{zone:'Europe/Moscow'});\n const nextStart=DateTime.fromISO(args.start,{zone:'Europe/Moscow'});\n if (oldStart.isValid && oldEnd.isValid && nextStart.isValid && oldEnd>oldStart) {\n   base.end=nextStart.plus({milliseconds:oldEnd.toMillis()-oldStart.toMillis()}).toISO();\n }\n}\r\nif (action === 'calendar_create' && (!base.title || !base.start || !base.end)) { base.action = 'clarify'; base.reply = 'Уточните, пожалуйста, название, дату и время события.'; }\nif ((action === 'calendar_update' || action === 'calendar_cancel') && !known) { base.action = 'clarify'; base.reply = 'Не нашла одно конкретное событие. Уточните название или время.'; }\nif (action === 'day_task_create' && (!base.title || !base.date)) { base.action = 'clarify'; base.reply = 'Уточните задачу и дату.'; }\nif (action === 'day_plan' && (!base.date || !Array.isArray(base.tasks) || !base.tasks.length)) { base.action = 'clarify'; base.reply = 'Назовите день и хотя бы одну задачу.'; }\nconst parseSpokenDay=(value,now)=>{const text=String(value||'').toLowerCase(),months={января:1,январь:1,февраля:2,февраль:2,марта:3,март:3,апреля:4,апрель:4,мая:5,май:5,июня:6,июнь:6,июля:7,июль:7,августа:8,август:8,сентября:9,сентябрь:9,октября:10,октябрь:10,ноября:11,ноябрь:11,декабря:12,декабрь:12};if(/\\bпослезавтра\\b/.test(text))return now.plus({days:2}).toISODate();if(/\\bзавтра\\b/.test(text))return now.plus({days:1}).toISODate();if(/\\bсегодня\\b/.test(text))return now.toISODate();const iso=text.match(/\\b(20\\d{2})[-.](\\d{1,2})[-.](\\d{1,2})\\b/);if(iso)return DateTime.fromObject({year:+iso[1],month:+iso[2],day:+iso[3]},{zone:'Europe/Moscow'}).toISODate();const numeric=text.match(/\\b(\\d{1,2})[.](\\d{1,2})(?:[.](20\\d{2}))?\\b/);if(numeric)return DateTime.fromObject({year:+(numeric[3]||now.year),month:+numeric[2],day:+numeric[1]},{zone:'Europe/Moscow'}).toISODate();const named=text.match(/\\b(\\d{1,2})\\s+(января|январь|февраля|февраль|марта|март|апреля|апрель|мая|май|июня|июнь|июля|июль|августа|август|сентября|сентябрь|октября|октябрь|ноября|ноябрь|декабря|декабрь)(?:\\s+(20\\d{2}))?\\b/);return named?DateTime.fromObject({year:+(named[3]||now.year),month:months[named[2]],day:+named[1]},{zone:'Europe/Moscow'}).toISODate():null;};\nconst wantsFreeTime=value=>/(?:свободн\\w*\\s*(?:время|слот|окно)|(?:покажи|найди|выдели|предложи).{0,30}свободн)/i.test(String(value||''));\nconst buildFreeSlots=(day,events)=>{const z='Europe/Moscow',s=DateTime.fromISO(day,{zone:z}).set({hour:8,minute:0,second:0,millisecond:0}),f=s.set({hour:23}),b=events.filter(e=>e.start&&e.end&&e.start.includes('T')&&e.end.includes('T')).map(e=>({s:DateTime.fromISO(e.start,{zone:z}).minus({minutes:30}),e:DateTime.fromISO(e.end,{zone:z}).plus({minutes:30})})).filter(x=>x.s.isValid&&x.e.isValid&&x.e>s&&x.s<f).sort((x,y)=>x.s-y.s);let c=s,r=[];for(const x of b){const a=x.s<s?s:x.s,d=x.e>f?f:x.e;if(a>c)r.push([c,a]);if(d>c)c=d;}if(c<f)r.push([c,f]);const l=r.filter(x=>x[1].diff(x[0],'minutes').minutes>=30).slice(0,6).map((x,i)=>`${i+1}. ${x[0].toFormat('HH:mm')}–${x[1].toFormat('HH:mm')}`),label=s.setLocale('ru').toFormat('d LLLL');return l.length?`Свободное время на ${label} (с запасом 30 минут между встречами):\\n${l.join('\\n')}`:`На ${label} свободных окон от 30 минут не нашла.`;};\nconst freeSpeech=context.transcript||'',freeDay=parseSpokenDay(String(args.date_hint||'')+' '+freeSpeech,$now.setZone('Europe/Moscow'));if(wantsFreeTime(freeSpeech)&&freeDay){base.action='clarify';base.reply=buildFreeSlots(freeDay,context.calendar);return [{json:base}];}if (action === 'calendar_search') {\n const speech=context.transcript.toLowerCase();\n const hint=String(args.date_hint||'').toLowerCase();\n const now=$now.setZone('Europe/Moscow');\n const day=parseSpokenDay(hint+' '+speech,now); const schedule=/что у меня|расписани|план на|какие.*(события|встречи|дела)/i.test(speech);\n const query=String(args.query||'').toLowerCase().replace(/[«»\"'?.!,]/g,' ').trim();\n const tokens=schedule?[]:query.split(/\\s+/).filter(t=>t.length>2 && !['найди','найти','покажи','событие','события','встреча','встречу','сегодня','завтра'].includes(t));\n const startOfDay=day?DateTime.fromISO(day,{zone:'Europe/Moscow'}):null;\n const found=context.calendar.filter(e=>{\n   if(day && !(DateTime.fromISO(e.start,{zone:'Europe/Moscow'})<startOfDay.plus({days:1}) && DateTime.fromISO(e.end,{zone:'Europe/Moscow'})>startOfDay))return false;\n   const text=(e.title+' '+e.location).toLowerCase();\n   return tokens.every(t=>text.includes(t));\n }).sort((a,b)=>a.start.localeCompare(b.start));\n const label=day?DateTime.fromISO(day).toFormat('dd.MM'):'доступный период календаря';\n const lines=found.slice(0,20).map(e=>{\n const time=e.start.includes('T')?DateTime.fromISO(e.start).setZone('Europe/Moscow').toFormat('dd.MM HH:mm'):'Весь день '+DateTime.fromISO(e.start).toFormat('dd.MM');\n return '• '+time+' — '+e.title+(e.location?' · '+e.location:'');\n });\n base.action='clarify';\n base.reply=found.length?'📅 '+label+ '\\n'+lines.join('\\n')+(found.length>20?'\\nЕщё событий: '+(found.length-20):''):(schedule?'На '+label+' событий не запланировано.':'Совпадений на '+label+' не найдено.');\n if(args.operation==='update'||args.operation==='cancel')base.reply+='\\nУточните, какое из событий изменить и как.';\n}\nif (action === 'note_save') { base.action = 'clarify'; base.reply = 'Сохранение заметок подключу следующим шагом. Сейчас могу помочь с календарём.'; }\nif (action === 'clarify' && !base.reply) base.reply = 'Уточните задачу голосом: что сделать и когда.';\nreturn [{json:base}];\r\n"
+      },
+      "name": "Normalize voice action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -288,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "calendar_create",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "IF create event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "rinshaydi@gmail.com",
+          "mode": "list",
+          "cachedResultName": "rinshaydi@gmail.com"
+        },
+        "start": "={{ $json.start }}",
+        "end": "={{ $json.end }}",
+        "additionalFields": {
+          "description": "={{ \"Created by RI Assistant\" }}",
+          "location": "={{ $json.location || \"\" }}",
+          "summary": "={{ $json.title }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "name": "Create confirmed event",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+        "text": "={{ \"Создано: «\" + $json.summary + \"» — \" + DateTime.fromISO($json.start.dateTime).setZone(\"Europe/Moscow\").toFormat(\"dd.MM, HH:mm\") + \".\" }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Confirm event created",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "webhookId": "b15e24d7-f389-4d6c-90c9-ccf69354aabe",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "calendar_update",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "IF update event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        352,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "value": "rinshaydi@gmail.com",
+          "mode": "list",
+          "cachedResultName": "rinshaydi@gmail.com"
+        },
+        "eventId": "={{ $json.eventId }}",
+        "updateFields": {
+          "description": "={{ \"Updated by RI Assistant\" }}",
+          "end": "={{ $json.end }}",
+          "location": "={{ $json.location || \"\" }}",
+          "start": "={{ $json.start }}",
+          "summary": "={{ $json.title || \"\" }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        112
+      ],
+      "name": "Update confirmed event",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+        "text": "={{ \"Изменено: «\" + $json.summary + \"» — \" + DateTime.fromISO($json.start.dateTime).setZone(\"Europe/Moscow\").toFormat(\"dd.MM, HH:mm\") + \".\" }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Confirm event updated",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        720,
+        112
+      ],
+      "webhookId": "70fa5a9c-96dc-4577-b701-6b4a670b29b4",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "calendar_cancel",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "IF cancel event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        832,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "value": "rinshaydi@gmail.com",
+          "mode": "list",
+          "cachedResultName": "rinshaydi@gmail.com"
+        },
+        "eventId": "={{ $json.eventId }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        960,
+        208
+      ],
+      "name": "Cancel confirmed event",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+        "text": "Событие отменено.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Confirm event cancelled",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        208
+      ],
+      "webhookId": "67a9547c-562b-423f-8efd-234ff1af6176",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "day_task_create",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "IF day task",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "rinshaydi@gmail.com",
+          "mode": "list",
+          "cachedResultName": "rinshaydi@gmail.com"
+        },
+        "start": "={{ $json.date }}",
+        "end": "={{ DateTime.fromISO($json.date, { zone: \"Europe/Moscow\" }).plus({ days: 1 }).toFormat(\"yyyy-MM-dd\") }}",
+        "additionalFields": {
+          "description": "={{ \"Task created by RI Assistant\" }}",
+          "location": "",
+          "summary": "={{ \"☑ \" + $json.title }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1440,
+        304
+      ],
+      "name": "Create day task",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+        "text": "={{ \"Задача на день сохранена: «\" + $json.summary.replace(/^☑\\\\s*/, \"\") + \"».\" }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Confirm day task",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        304
+      ],
+      "webhookId": "4842adc0-5daf-48b4-b02a-b6fbaafbfe13",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Send clarification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        448
+      ],
+      "webhookId": "bbb5bde0-ae77-450c-b32d-4d34fb46230e",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2,
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "day_plan",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1700,
+        520
+      ],
+      "name": "IF day plan"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ri-assistant-core:8080/v1/day-plan",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $(\"Normalize voice action\").first().json.chatId, date: $(\"Normalize voice action\").first().json.date, tasks: $(\"Normalize voice action\").first().json.tasks, calendar: $(\"Build calendar context\").first().json.calendar.map(e => ({ start: e.start, end: e.end, location: e.location })), work_start: \"08:00\", work_end: \"23:00\", event_buffer_minutes: 30 }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "name": "Plan day slots",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1920,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan = $json;\nconst input = $(\"Normalize voice action\").first().json;\nconst time = (value) => DateTime.fromISO(value).setZone(\"Europe/Moscow\").toFormat(\"HH:mm\");\nconst date = DateTime.fromFormat(plan.date, \"yyyy-MM-dd\").toFormat(\"dd.MM\");\nconst alternatives = plan.alternatives || [];\nconst planned = plan.planned || [];\nlet text;\nif (alternatives.length && (alternatives[0].options || []).length) {\n  const group = alternatives[0];\n  const title = group.options[0].title || group.title;\n  const options = group.options.map((item, index) => `Вариант ${index + 1} — ${time(item.start)}–${time(item.end)}`);\n  text = [`🗓 ${title} · ${date}`, ...options, \"Скажите: «выбери вариант один», «вариант два» или «вариант три».\"].join(\"\\n\\n\");\n} else if (planned.length) {\n  text = [`🗓 План на ${date}`, ...planned.map((item) => `• ${time(item.start)}–${time(item.end)} — ${item.title}`), \"Это предложение: события пока не создаю.\"].join(\"\\n\");\n} else if ((plan.unplanned || []).length) {\n  text = [`🗓 План на ${date}`, \"Не удалось разместить:\", ...plan.unplanned.map((item) => `• ${item.title}`)].join(\"\\n\");\n} else {\n  text = `🗓 План на ${date}\\nСвободных задач для размещения нет.`;\n}\nreturn [{ json: { chatId: input.chatId, text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        420
+      ],
+      "name": "Format day plan"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Send day plan",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2360,
+        420
+      ],
+      "webhookId": "bbb5bde0-ae77-450c-b32d-4d34fb46230e",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
+    },
+    {
+      "name": "IF voice message",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1450,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.message?.voice?.file_id || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Guide text input",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        -1250,
+        440
+      ],
+      "parameters": {
+        "chatId": "={{ $json.message.chat.id }}",
+        "text": "Напишите задачу текстом или отправьте голосовое сообщение.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      },
+      "webhookId": "a2d54643-30e1-4c99-9fc0-2d2ea2cfff0d"
+    },
+    {
+      "name": "Normalize user input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1100,
+        150
+      ],
+      "parameters": {
+        "jsCode": "const message = $('Telegram Trigger').first().json.message || {};\nconst transcript = String(message.voice ? ($json.text || '') : (message.text || '')).trim();\nreturn [{json:{chatId:String(message.chat.id),transcript}}];"
+      }
+    },
+    {
+      "name": "IF text message",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1300,
+        450
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.message?.text || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input=$input.first().json;\nconst text=String(input.transcript||'').toLowerCase();\nconst now=$now.setZone('Europe/Moscow');\nconst months={января:1,январь:1,февраля:2,февраль:2,марта:3,март:3,апреля:4,апрель:4,мая:5,май:5,июня:6,июнь:6,июля:7,июль:7,августа:8,август:8,сентября:9,сентябрь:9,октября:10,октябрь:10,ноября:11,ноябрь:11,декабря:12,декабрь:12};\nlet anchor=null;\nconst iso=text.match(/\b(20d{2})[-.](d{1,2})[-.](d{1,2})\b/);\nconst numeric=text.match(/\b(d{1,2})[.](d{1,2})(?:[.](20d{2}))?\b/);\nconst named=text.match(/\b(d{1,2})s+(января|январь|февраля|февраль|марта|март|апреля|апрель|мая|май|июня|июнь|июля|июль|августа|август|сентября|сентябрь|октября|октябрь|ноября|ноябрь|декабря|декабрь)(?:s+(20d{2}))?\b/);\nif(iso) anchor=DateTime.fromObject({year:Number(iso[1]),month:Number(iso[2]),day:Number(iso[3])},{zone:'Europe/Moscow'});\nelse if(numeric) anchor=DateTime.fromObject({year:Number(numeric[3]||now.year),month:Number(numeric[2]),day:Number(numeric[1])},{zone:'Europe/Moscow'});\nelse if(named) anchor=DateTime.fromObject({year:Number(named[3]||now.year),month:months[named[2]],day:Number(named[1])},{zone:'Europe/Moscow'});\nelse if(/\bпослезавтра\b/.test(text)) anchor=now.plus({days:2});\nelse if(/\bзавтра\b/.test(text)) anchor=now.plus({days:1});\nelse if(/\bсегодня\b/.test(text)) anchor=now;\nconst min=(anchor?anchor.startOf('day').minus({days:1}):now.minus({days:7}).startOf('day')).toISO();\nconst max=(anchor?anchor.endOf('day').plus({days:1}):now.plus({days:90}).endOf('day')).toISO();\nreturn [{json:{...input,calendarTimeMin:min,calendarTimeMax:max}}];\r\n"
+      },
+      "name": "Compute calendar lookup window",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -900,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        {
+          "node": "IF voice message",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get Telegram voice": {
+      "main": [
+        {
+          "node": "Transcribe voice",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Transcribe voice": {
+      "main": [
+        {
+          "node": "Normalize user input",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Read calendar context": {
+      "main": [
+        {
+          "node": "Build calendar context",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Build calendar context": {
+      "main": [
+        {
+          "node": "Core interpret voice",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Core interpret voice": {
+      "main": [
+        {
+          "node": "Normalize voice action",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize voice action": {
+      "main": [
+        {
+          "node": "IF create event",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Create confirmed event": {
+      "main": [
+        {
+          "node": "Confirm event created",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Update confirmed event": {
+      "main": [
+        {
+          "node": "Confirm event updated",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Cancel confirmed event": {
+      "main": [
+        {
+          "node": "Confirm event cancelled",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Create day task": {
+      "main": [
+        {
+          "node": "Confirm day task",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF create event": {
+      "main": [
+        {
+          "node": "Create confirmed event",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "IF update event",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF update event": {
+      "main": [
+        {
+          "node": "Update confirmed event",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "IF cancel event",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF cancel event": {
+      "main": [
+        {
+          "node": "Cancel confirmed event",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "IF day task",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF day task": {
+      "main": [
+        {
+          "node": "Create day task",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "IF day plan",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF day plan": {
+      "main": [
+        {
+          "node": "Plan day slots",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Send clarification",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Plan day slots": {
+      "main": [
+        {
+          "node": "Format day plan",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Format day plan": {
+      "main": [
+        {
+          "node": "Send day plan",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF voice message": {
+      "main": [
+        {
+          "node": "Get Telegram voice",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "IF text message",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "IF text message": {
+      "main": [
+        {
+          "node": "Normalize user input",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Guide text input",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize user input": {
+      "main": [
+        {
+          "node": "Compute calendar lookup window",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Compute calendar lookup window": {
+      "main": [
+        {
+          "node": "Read calendar context",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Europe/Moscow",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "oSwxa849eJWEP3AK",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "activeVersionId": "a179d64c-10ec-4293-9306-3297b4b45834",
+  "versionCounter": 26,
+  "triggerCount": 1,
+  "activeVersion": {
+    "workflowId": "r3lRmWAM1AyfF9HI",
+    "nodes": [
+      {
+        "parameters": {
+          "updates": [
+            "message"
+          ],
+          "additionalFields": {}
+        },
+        "type": "n8n-nodes-base.telegramTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          -1760,
+          160
+        ],
+        "name": "Telegram Trigger",
+        "webhookId": "1548b849-a2ac-45fa-9f93-ca00c9f55aef",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "resource": "file",
+          "fileId": "={{ $node[\"Telegram Trigger\"].json.message.voice.file_id }}",
+          "additionalFields": {}
+        },
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          -1504,
+          160
+        ],
+        "name": "Get Telegram voice",
+        "webhookId": "b2a0ea83-ff8d-4398-8e10-1d0384fb12d3",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "resource": "audio",
+          "operation": "transcribe",
+          "options": {}
+        },
+        "type": "@n8n/n8n-nodes-langchain.openAi",
+        "typeVersion": 2.3,
+        "position": [
+          -1264,
+          160
+        ],
+        "name": "Transcribe voice",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "operation": "getAll",
+          "calendar": {
+            "__rl": true,
+            "value": "rinshaydi@gmail.com",
+            "mode": "list",
+            "cachedResultName": "rinshaydi@gmail.com"
+          },
+          "returnAll": true,
+          "timeMin": "={{ $json.calendarTimeMin }}",
+          "timeMax": "={{ $json.calendarTimeMax }}",
+          "options": {
+            "orderBy": "startTime",
+            "recurringEventHandling": "expand"
+          }
+        },
+        "type": "n8n-nodes-base.googleCalendar",
+        "typeVersion": 1.3,
+        "position": [
+          -1008,
+          160
+        ],
+        "name": "Read calendar context",
+        "alwaysOutputData": true,
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const input = $('Normalize user input').first().json;\nconst calendar = items.map(i=>i.json).filter(e=>e && e.id && e.start && e.end).map(e=>({\nevent_id:e.id,title:e.summary || 'Без названия',start:e.start.dateTime || e.start.date || '',\nend:e.end.dateTime || e.end.date || '',location:e.location || ''}));\nreturn [{json:{...input,calendar}}];"
+        },
+        "name": "Build calendar context",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -768,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "http://ri-assistant-core:8080/v1/voice/interpret",
+          "sendHeaders": false,
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: $json.chatId, transcript: $json.transcript, calendar: $json.calendar, timezone: \"Europe/Moscow\" }) }}",
+          "options": {
+            "timeout": 15000
+          }
+        },
+        "name": "Core interpret voice",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4,
+        "position": [
+          -528,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const action = $json.action;\nconst args = $json.arguments || {};\nconst allowed = new Set(['calendar_create','calendar_update','calendar_cancel','calendar_search','day_plan','day_task_create','note_save','clarify']);\nif (!allowed.has(action)) return [{json:{action:'clarify',chatId:'',reply:'Не удалось безопасно определить действие. Скажите задачу ещё раз.'}}];\nconst context = $('Build calendar context').first().json;\nconst chatId = String(context.chatId);\nconst eventId = args.event_id || '';\nconst known = context.calendar.find(event => event.event_id === eventId);\nconst base = { action, chatId, title: args.title || (known?.title || ''), start: args.start || (known?.start || ''), end: args.end || (known?.end || ''), location: args.location || (known?.location || ''), eventId, date: args.date || '', tasks: args.tasks || [], reply: args.question || '' };\nif (action === 'calendar_update' && known && args.start && !args.end) {\n const oldStart=DateTime.fromISO(known.start,{zone:'Europe/Moscow'});\n const oldEnd=DateTime.fromISO(known.end,{zone:'Europe/Moscow'});\n const nextStart=DateTime.fromISO(args.start,{zone:'Europe/Moscow'});\n if (oldStart.isValid && oldEnd.isValid && nextStart.isValid && oldEnd>oldStart) {\n   base.end=nextStart.plus({milliseconds:oldEnd.toMillis()-oldStart.toMillis()}).toISO();\n }\n}\r\nif (action === 'calendar_create' && (!base.title || !base.start || !base.end)) { base.action = 'clarify'; base.reply = 'Уточните, пожалуйста, название, дату и время события.'; }\nif ((action === 'calendar_update' || action === 'calendar_cancel') && !known) { base.action = 'clarify'; base.reply = 'Не нашла одно конкретное событие. Уточните название или время.'; }\nif (action === 'day_task_create' && (!base.title || !base.date)) { base.action = 'clarify'; base.reply = 'Уточните задачу и дату.'; }\nif (action === 'day_plan' && (!base.date || !Array.isArray(base.tasks) || !base.tasks.length)) { base.action = 'clarify'; base.reply = 'Назовите день и хотя бы одну задачу.'; }\nconst parseSpokenDay=(value,now)=>{const text=String(value||'').toLowerCase(),months={января:1,январь:1,февраля:2,февраль:2,марта:3,март:3,апреля:4,апрель:4,мая:5,май:5,июня:6,июнь:6,июля:7,июль:7,августа:8,август:8,сентября:9,сентябрь:9,октября:10,октябрь:10,ноября:11,ноябрь:11,декабря:12,декабрь:12};if(/\\bпослезавтра\\b/.test(text))return now.plus({days:2}).toISODate();if(/\\bзавтра\\b/.test(text))return now.plus({days:1}).toISODate();if(/\\bсегодня\\b/.test(text))return now.toISODate();const iso=text.match(/\\b(20\\d{2})[-.](\\d{1,2})[-.](\\d{1,2})\\b/);if(iso)return DateTime.fromObject({year:+iso[1],month:+iso[2],day:+iso[3]},{zone:'Europe/Moscow'}).toISODate();const numeric=text.match(/\\b(\\d{1,2})[.](\\d{1,2})(?:[.](20\\d{2}))?\\b/);if(numeric)return DateTime.fromObject({year:+(numeric[3]||now.year),month:+numeric[2],day:+numeric[1]},{zone:'Europe/Moscow'}).toISODate();const named=text.match(/\\b(\\d{1,2})\\s+(января|январь|февраля|февраль|марта|март|апреля|апрель|мая|май|июня|июнь|июля|июль|августа|август|сентября|сентябрь|октября|октябрь|ноября|ноябрь|декабря|декабрь)(?:\\s+(20\\d{2}))?\\b/);return named?DateTime.fromObject({year:+(named[3]||now.year),month:months[named[2]],day:+named[1]},{zone:'Europe/Moscow'}).toISODate():null;};\nconst wantsFreeTime=value=>/(?:свободн\\w*\\s*(?:время|слот|окно)|(?:покажи|найди|выдели|предложи).{0,30}свободн)/i.test(String(value||''));\nconst buildFreeSlots=(day,events)=>{const z='Europe/Moscow',s=DateTime.fromISO(day,{zone:z}).set({hour:8,minute:0,second:0,millisecond:0}),f=s.set({hour:23}),b=events.filter(e=>e.start&&e.end&&e.start.includes('T')&&e.end.includes('T')).map(e=>({s:DateTime.fromISO(e.start,{zone:z}).minus({minutes:30}),e:DateTime.fromISO(e.end,{zone:z}).plus({minutes:30})})).filter(x=>x.s.isValid&&x.e.isValid&&x.e>s&&x.s<f).sort((x,y)=>x.s-y.s);let c=s,r=[];for(const x of b){const a=x.s<s?s:x.s,d=x.e>f?f:x.e;if(a>c)r.push([c,a]);if(d>c)c=d;}if(c<f)r.push([c,f]);const l=r.filter(x=>x[1].diff(x[0],'minutes').minutes>=30).slice(0,6).map((x,i)=>`${i+1}. ${x[0].toFormat('HH:mm')}–${x[1].toFormat('HH:mm')}`),label=s.setLocale('ru').toFormat('d LLLL');return l.length?`Свободное время на ${label} (с запасом 30 минут между встречами):\\n${l.join('\\n')}`:`На ${label} свободных окон от 30 минут не нашла.`;};\nconst freeSpeech=context.transcript||'',freeDay=parseSpokenDay(String(args.date_hint||'')+' '+freeSpeech,$now.setZone('Europe/Moscow'));if(wantsFreeTime(freeSpeech)&&freeDay){base.action='clarify';base.reply=buildFreeSlots(freeDay,context.calendar);return [{json:base}];}if (action === 'calendar_search') {\n const speech=context.transcript.toLowerCase();\n const hint=String(args.date_hint||'').toLowerCase();\n const now=$now.setZone('Europe/Moscow');\n const day=parseSpokenDay(hint+' '+speech,now); const schedule=/что у меня|расписани|план на|какие.*(события|встречи|дела)/i.test(speech);\n const query=String(args.query||'').toLowerCase().replace(/[«»\"'?.!,]/g,' ').trim();\n const tokens=schedule?[]:query.split(/\\s+/).filter(t=>t.length>2 && !['найди','найти','покажи','событие','события','встреча','встречу','сегодня','завтра'].includes(t));\n const startOfDay=day?DateTime.fromISO(day,{zone:'Europe/Moscow'}):null;\n const found=context.calendar.filter(e=>{\n   if(day && !(DateTime.fromISO(e.start,{zone:'Europe/Moscow'})<startOfDay.plus({days:1}) && DateTime.fromISO(e.end,{zone:'Europe/Moscow'})>startOfDay))return false;\n   const text=(e.title+' '+e.location).toLowerCase();\n   return tokens.every(t=>text.includes(t));\n }).sort((a,b)=>a.start.localeCompare(b.start));\n const label=day?DateTime.fromISO(day).toFormat('dd.MM'):'доступный период календаря';\n const lines=found.slice(0,20).map(e=>{\n const time=e.start.includes('T')?DateTime.fromISO(e.start).setZone('Europe/Moscow').toFormat('dd.MM HH:mm'):'Весь день '+DateTime.fromISO(e.start).toFormat('dd.MM');\n return '• '+time+' — '+e.title+(e.location?' · '+e.location:'');\n });\n base.action='clarify';\n base.reply=found.length?'📅 '+label+ '\\n'+lines.join('\\n')+(found.length>20?'\\nЕщё событий: '+(found.length-20):''):(schedule?'На '+label+' событий не запланировано.':'Совпадений на '+label+' не найдено.');\n if(args.operation==='update'||args.operation==='cancel')base.reply+='\\nУточните, какое из событий изменить и как.';\n}\nif (action === 'note_save') { base.action = 'clarify'; base.reply = 'Сохранение заметок подключу следующим шагом. Сейчас могу помочь с календарём.'; }\nif (action === 'clarify' && !base.reply) base.reply = 'Уточните задачу голосом: что сделать и когда.';\nreturn [{json:base}];\r\n"
+        },
+        "name": "Normalize voice action",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -288,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.action }}",
+                "rightValue": "calendar_create",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "IF create event",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          -144,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "calendar": {
+            "__rl": true,
+            "value": "rinshaydi@gmail.com",
+            "mode": "list",
+            "cachedResultName": "rinshaydi@gmail.com"
+          },
+          "start": "={{ $json.start }}",
+          "end": "={{ $json.end }}",
+          "additionalFields": {
+            "description": "={{ \"Created by RI Assistant\" }}",
+            "location": "={{ $json.location || \"\" }}",
+            "summary": "={{ $json.title }}"
+          }
+        },
+        "type": "n8n-nodes-base.googleCalendar",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "name": "Create confirmed event",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+          "text": "={{ \"Создано: «\" + $json.summary + \"» — \" + DateTime.fromISO($json.start.dateTime).setZone(\"Europe/Moscow\").toFormat(\"dd.MM, HH:mm\") + \".\" }}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "name": "Confirm event created",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          240,
+          0
+        ],
+        "webhookId": "b15e24d7-f389-4d6c-90c9-ccf69354aabe",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.action }}",
+                "rightValue": "calendar_update",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "IF update event",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          352,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "calendar": {
+            "__rl": true,
+            "value": "rinshaydi@gmail.com",
+            "mode": "list",
+            "cachedResultName": "rinshaydi@gmail.com"
+          },
+          "eventId": "={{ $json.eventId }}",
+          "updateFields": {
+            "description": "={{ \"Updated by RI Assistant\" }}",
+            "end": "={{ $json.end }}",
+            "location": "={{ $json.location || \"\" }}",
+            "start": "={{ $json.start }}",
+            "summary": "={{ $json.title || \"\" }}"
+          }
+        },
+        "type": "n8n-nodes-base.googleCalendar",
+        "typeVersion": 1.3,
+        "position": [
+          480,
+          112
+        ],
+        "name": "Update confirmed event",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+          "text": "={{ \"Изменено: «\" + $json.summary + \"» — \" + DateTime.fromISO($json.start.dateTime).setZone(\"Europe/Moscow\").toFormat(\"dd.MM, HH:mm\") + \".\" }}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "name": "Confirm event updated",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          720,
+          112
+        ],
+        "webhookId": "70fa5a9c-96dc-4577-b701-6b4a670b29b4",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.action }}",
+                "rightValue": "calendar_cancel",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "IF cancel event",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          832,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "delete",
+          "calendar": {
+            "__rl": true,
+            "value": "rinshaydi@gmail.com",
+            "mode": "list",
+            "cachedResultName": "rinshaydi@gmail.com"
+          },
+          "eventId": "={{ $json.eventId }}",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.googleCalendar",
+        "typeVersion": 1.3,
+        "position": [
+          960,
+          208
+        ],
+        "name": "Cancel confirmed event",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+          "text": "Событие отменено.",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "name": "Confirm event cancelled",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          1200,
+          208
+        ],
+        "webhookId": "67a9547c-562b-423f-8efd-234ff1af6176",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.action }}",
+                "rightValue": "day_task_create",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "IF day task",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          1312,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "calendar": {
+            "__rl": true,
+            "value": "rinshaydi@gmail.com",
+            "mode": "list",
+            "cachedResultName": "rinshaydi@gmail.com"
+          },
+          "start": "={{ $json.date }}",
+          "end": "={{ DateTime.fromISO($json.date, { zone: \"Europe/Moscow\" }).plus({ days: 1 }).toFormat(\"yyyy-MM-dd\") }}",
+          "additionalFields": {
+            "description": "={{ \"Task created by RI Assistant\" }}",
+            "location": "",
+            "summary": "={{ \"☑ \" + $json.title }}"
+          }
+        },
+        "type": "n8n-nodes-base.googleCalendar",
+        "typeVersion": 1.3,
+        "position": [
+          1440,
+          304
+        ],
+        "name": "Create day task",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $node[\"Normalize voice action\"].json.chatId }}",
+          "text": "={{ \"Задача на день сохранена: «\" + $json.summary.replace(/^☑\\\\s*/, \"\") + \"».\" }}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "name": "Confirm day task",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          1680,
+          304
+        ],
+        "webhookId": "4842adc0-5daf-48b4-b02a-b6fbaafbfe13",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $json.chatId }}",
+          "text": "={{ $json.reply }}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "name": "Send clarification",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          1792,
+          448
+        ],
+        "webhookId": "bbb5bde0-ae77-450c-b32d-4d34fb46230e",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2,
+              "caseSensitive": true
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.action }}",
+                "rightValue": "day_plan",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1700,
+          520
+        ],
+        "name": "IF day plan"
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "http://ri-assistant-core:8080/v1/day-plan",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: $(\"Normalize voice action\").first().json.chatId, date: $(\"Normalize voice action\").first().json.date, tasks: $(\"Normalize voice action\").first().json.tasks, calendar: $(\"Build calendar context\").first().json.calendar.map(e => ({ start: e.start, end: e.end, location: e.location })), work_start: \"08:00\", work_end: \"23:00\", event_buffer_minutes: 30 }) }}",
+          "options": {
+            "timeout": 15000
+          }
+        },
+        "name": "Plan day slots",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4,
+        "position": [
+          1920,
+          420
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const plan = $json;\nconst input = $(\"Normalize voice action\").first().json;\nconst time = (value) => DateTime.fromISO(value).setZone(\"Europe/Moscow\").toFormat(\"HH:mm\");\nconst date = DateTime.fromFormat(plan.date, \"yyyy-MM-dd\").toFormat(\"dd.MM\");\nconst alternatives = plan.alternatives || [];\nconst planned = plan.planned || [];\nlet text;\nif (alternatives.length && (alternatives[0].options || []).length) {\n  const group = alternatives[0];\n  const title = group.options[0].title || group.title;\n  const options = group.options.map((item, index) => `Вариант ${index + 1} — ${time(item.start)}–${time(item.end)}`);\n  text = [`🗓 ${title} · ${date}`, ...options, \"Скажите: «выбери вариант один», «вариант два» или «вариант три».\"].join(\"\\n\\n\");\n} else if (planned.length) {\n  text = [`🗓 План на ${date}`, ...planned.map((item) => `• ${time(item.start)}–${time(item.end)} — ${item.title}`), \"Это предложение: события пока не создаю.\"].join(\"\\n\");\n} else if ((plan.unplanned || []).length) {\n  text = [`🗓 План на ${date}`, \"Не удалось разместить:\", ...plan.unplanned.map((item) => `• ${item.title}`)].join(\"\\n\");\n} else {\n  text = `🗓 План на ${date}\\nСвободных задач для размещения нет.`;\n}\nreturn [{ json: { chatId: input.chatId, text } }];"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2140,
+          420
+        ],
+        "name": "Format day plan"
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $json.chatId }}",
+          "text": "={{ $json.text }}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "name": "Send day plan",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          2360,
+          420
+        ],
+        "webhookId": "bbb5bde0-ae77-450c-b32d-4d34fb46230e",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "name": "IF voice message",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          -1450,
+          300
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.message?.voice?.file_id || '' }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "string",
+                  "operation": "notEmpty"
+                }
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "name": "Guide text input",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1,
+        "position": [
+          -1250,
+          440
+        ],
+        "parameters": {
+          "chatId": "={{ $json.message.chat.id }}",
+          "text": "Напишите задачу текстом или отправьте голосовое сообщение.",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        },
+        "webhookId": "a2d54643-30e1-4c99-9fc0-2d2ea2cfff0d"
+      },
+      {
+        "name": "Normalize user input",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -1100,
+          150
+        ],
+        "parameters": {
+          "jsCode": "const message = $('Telegram Trigger').first().json.message || {};\nconst transcript = String(message.voice ? ($json.text || '') : (message.text || '')).trim();\nreturn [{json:{chatId:String(message.chat.id),transcript}}];"
+        }
+      },
+      {
+        "name": "IF text message",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          -1300,
+          450
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.message?.text || '' }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "string",
+                  "operation": "notEmpty"
+                }
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const input=$input.first().json;\nconst text=String(input.transcript||'').toLowerCase();\nconst now=$now.setZone('Europe/Moscow');\nconst months={января:1,январь:1,февраля:2,февраль:2,марта:3,март:3,апреля:4,апрель:4,мая:5,май:5,июня:6,июнь:6,июля:7,июль:7,августа:8,август:8,сентября:9,сентябрь:9,октября:10,октябрь:10,ноября:11,ноябрь:11,декабря:12,декабрь:12};\nlet anchor=null;\nconst iso=text.match(/\b(20d{2})[-.](d{1,2})[-.](d{1,2})\b/);\nconst numeric=text.match(/\b(d{1,2})[.](d{1,2})(?:[.](20d{2}))?\b/);\nconst named=text.match(/\b(d{1,2})s+(января|январь|февраля|февраль|марта|март|апреля|апрель|мая|май|июня|июнь|июля|июль|августа|август|сентября|сентябрь|октября|октябрь|ноября|ноябрь|декабря|декабрь)(?:s+(20d{2}))?\b/);\nif(iso) anchor=DateTime.fromObject({year:Number(iso[1]),month:Number(iso[2]),day:Number(iso[3])},{zone:'Europe/Moscow'});\nelse if(numeric) anchor=DateTime.fromObject({year:Number(numeric[3]||now.year),month:Number(numeric[2]),day:Number(numeric[1])},{zone:'Europe/Moscow'});\nelse if(named) anchor=DateTime.fromObject({year:Number(named[3]||now.year),month:months[named[2]],day:Number(named[1])},{zone:'Europe/Moscow'});\nelse if(/\bпослезавтра\b/.test(text)) anchor=now.plus({days:2});\nelse if(/\bзавтра\b/.test(text)) anchor=now.plus({days:1});\nelse if(/\bсегодня\b/.test(text)) anchor=now;\nconst min=(anchor?anchor.startOf('day').minus({days:1}):now.minus({days:7}).startOf('day')).toISO();\nconst max=(anchor?anchor.endOf('day').plus({days:1}):now.plus({days:90}).endOf('day')).toISO();\nreturn [{json:{...input,calendarTimeMin:min,calendarTimeMax:max}}];\r\n"
+        },
+        "name": "Compute calendar lookup window",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -900,
+          200
+        ]
+      }
+    ],
+    "connections": {
+      "Telegram Trigger": {
+        "main": [
+          {
+            "node": "IF voice message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get Telegram voice": {
+        "main": [
+          {
+            "node": "Transcribe voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Transcribe voice": {
+        "main": [
+          {
+            "node": "Normalize user input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Read calendar context": {
+        "main": [
+          {
+            "node": "Build calendar context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Build calendar context": {
+        "main": [
+          {
+            "node": "Core interpret voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Core interpret voice": {
+        "main": [
+          {
+            "node": "Normalize voice action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize voice action": {
+        "main": [
+          {
+            "node": "IF create event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Create confirmed event": {
+        "main": [
+          {
+            "node": "Confirm event created",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Update confirmed event": {
+        "main": [
+          {
+            "node": "Confirm event updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Cancel confirmed event": {
+        "main": [
+          {
+            "node": "Confirm event cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Create day task": {
+        "main": [
+          {
+            "node": "Confirm day task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF create event": {
+        "main": [
+          {
+            "node": "Create confirmed event",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF update event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF update event": {
+        "main": [
+          {
+            "node": "Update confirmed event",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF cancel event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF cancel event": {
+        "main": [
+          {
+            "node": "Cancel confirmed event",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF day task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF day task": {
+        "main": [
+          {
+            "node": "Create day task",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF day plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF day plan": {
+        "main": [
+          {
+            "node": "Plan day slots",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send clarification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Plan day slots": {
+        "main": [
+          {
+            "node": "Format day plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Format day plan": {
+        "main": [
+          {
+            "node": "Send day plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF voice message": {
+        "main": [
+          {
+            "node": "Get Telegram voice",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "IF text message": {
+        "main": [
+          {
+            "node": "Normalize user input",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Guide text input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize user input": {
+        "main": [
+          {
+            "node": "Compute calendar lookup window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Compute calendar lookup window": {
+        "main": [
+          {
+            "node": "Read calendar context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Rinat Shaidi",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "workflowId": "r3lRmWAM1AyfF9HI",
+        "event": "activated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      },
+      {
+        "workflowId": "r3lRmWAM1AyfF9HI",
+        "event": "deactivated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      }
+    ]
+  },
+  "_exportNote": "Sanitized production snapshot. Configure n8n credentials and RI_TELEGRAM_CHAT_ID before activation."
+}

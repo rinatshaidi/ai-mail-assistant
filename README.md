@@ -1,88 +1,56 @@
-# Executive Assistant
+# RI Executive Assistant
 
-A practical personal `n8n` automation that turns several inboxes into one useful morning Telegram summary. It is designed for a person who wants to see what needs attention without opening every mailbox.
+RI Executive Assistant is a production-oriented personal assistant for Telegram. It accepts text and voice messages, reads Google Calendar, prepares daily calendar and mail briefs, and replies with concise actionable results.
 
-The project contains public-safe workflow templates and the private-network state
-component used by RI Assistant. It never includes mailbox addresses, passwords,
-OAuth tokens, Telegram chat IDs, email bodies, attachments, execution logs, or
-API keys.
+The public repository contains sanitized production snapshots. It contains no credentials, mailbox addresses, Telegram chat IDs, OAuth tokens, email content, attachments, or execution data.
 
-## RI Assistant
+## What is implemented
 
-RI Assistant is the voice calendar component of the same Telegram bot. Its
-technical specification is in
-[`docs/ri-assistant-technical-spec.md`](docs/ri-assistant-technical-spec.md).
+- **Telegram assistant** — one existing bot receives text and voice; voice is transcribed and follows the same intent path as text.
+- **Calendar** — creates, updates, cancels and finds events; answers schedule queries; shows free windows from 08:00 to 23:00 Moscow time with a 30-minute meeting buffer.
+- **Natural-language planning** — the Python core uses the OpenAI Responses API to interpret normal Russian phrasing and retains short-lived edit and planning context.
+- **Morning Calendar Brief** — a compact Telegram schedule for the current day at 08:00 Moscow time.
+- **Morning Mail Brief** — a compact summary at 08:05 Moscow time: Important, Medium, Awaiting Reply and aggregate Other counts.
+- **Partial source resilience** — an unavailable mail source is reported in the brief instead of preventing the remaining sources from being summarized.
+- **No outbound email** — the assistant reads, classifies and reminds; it does not send email.
 
-It uses a deliberately small hybrid architecture:
-
-- n8n handles Telegram, voice transcription, AI extraction, Google Calendar,
-  Morning agenda, and Mail Brief;
-- `ri-assistant-core` is a small FastAPI service that holds only the temporary
-  edit state for a conversation, preventing an edit request from becoming a new
-  event;
-- the service runs on a private Docker network and has no public port or
-  third-party credentials.
-
-The component is in [`ri-assistant-core`](ri-assistant-core). Copy
-`.env.example` to `.env` only on the deployment host; never commit that file.
-
-## Current workflow: Mail Brief
-
-`Mail Brief` is the active personal workflow.
-
-- Collects message metadata from Gmail and IMAP mailboxes into one internal n8n queue.
-- Keeps only the source, received date, sender, subject, and processing date. It does not store message bodies or attachments.
-- At 08:05 Moscow time, sends one Telegram briefing for the preceding day.
-- Groups messages into 🔴 requires attention today, 🟡 this week, and ⚪ other.
-- Shows the source mailbox under each red or yellow item, so the user knows where to act. The source is intentionally omitted from ⚪ other.
-- Deletes the sent-day queue rows after delivery, preventing duplicate briefs.
-- Does not use Google Sheets.
-
-Example output:
+## Architecture
 
 ```text
-📬 Почта за 10.09
+Telegram text / voice
+        │
+        ▼
+n8n Telegram Intake ──► transcription / normalization ──► Google Calendar context
+        │                                                        │
+        └────────────────────► ri-assistant-core ────────────────┘
+                              Responses API intent interpretation
+                                        │
+                                        ▼
+                          n8n action routing → Calendar → Telegram
 
-🔴 Требуют реакции сегодня — 2
-• Банк — подтвердить платёж до 15:00
-  📬 work-mail@example.com
-• Клиника — требуется ответ
-  📬 personal-mail@example.com
-
-🟡 На этой неделе — 1
-• Клиент — согласование документа
-
-⚪ Прочее
-8 рассылок · 2 уведомления · 1 рекламное письмо
+08:00 Morning Calendar Brief ───────────────────────────► Telegram
+08:05 Mail collection + ledger + executive brief ───────► Telegram
 ```
 
-## Templates
+`ri-assistant-core` is an isolated FastAPI service with private SQLite state for short-lived conversation context. n8n owns external integrations, schedules and delivery.
 
-- [`n8n/mail-brief.workflow.json`](n8n/mail-brief.workflow.json) — current daily Mail Brief workflow.
-- [`n8n/ai-mail-assistant.workflow.json`](n8n/ai-mail-assistant.workflow.json) — historical mail-agent template retained as a portfolio artifact; it includes its original Google Sheets path.
+## Repository layout
 
-## Importing Mail Brief
+- [`ri-assistant-core/`](ri-assistant-core/) — FastAPI core and tests, synchronized with the production service.
+- [`n8n/ri-assistant-telegram-intake.workflow.json`](n8n/ri-assistant-telegram-intake.workflow.json) — sanitized active Telegram intake snapshot.
+- [`n8n/morning-calendar-brief.workflow.json`](n8n/morning-calendar-brief.workflow.json) — sanitized active calendar brief snapshot.
+- [`n8n/mail-brief.workflow.json`](n8n/mail-brief.workflow.json) — sanitized active mail brief snapshot.
+- [`imap-status-tracker/`](imap-status-tracker/) — isolated IMAP status component.
+- [`docs/`](docs/) — architecture, deployment, security and current-state notes.
 
-1. Import `n8n/mail-brief.workflow.json` into n8n.
-2. Create Gmail and IMAP credentials for your own mailboxes.
-3. Create an internal n8n Data Table with the columns `source`, `receivedAt`, `from`, `subject`, and `briefDate`.
-4. Replace `REPLACE_WITH_YOUR_DATA_TABLE_ID` in the Data Table nodes.
-5. Add your Telegram credential and replace `YOUR_TELEGRAM_CHAT_ID`.
-6. Add an OpenAI credential to the classification node.
-7. Set the schedules for 08:00 and 08:05 Moscow time according to the server time zone, then activate the workflow.
+## Using the n8n snapshots
 
-## Structure
+The workflow files document real production topology but are intentionally not one-click deployable:
 
-```text
-mail-assistant/
-├── n8n/
-│   ├── mail-brief.workflow.json
-│   └── ai-mail-assistant.workflow.json
-├── docs/
-│   └── voice-calendar-next.md
-└── README.md
-```
+1. Import a snapshot into a private n8n instance.
+2. Create private Google Calendar, Gmail/IMAP, Telegram and OpenAI credentials.
+3. Replace credential placeholders and the Telegram chat destination privately.
+4. Configure the required n8n Data Tables for the mail ledger.
+5. Validate each workflow with a test recipient before activation.
 
-## Security
-
-Do not commit IMAP app passwords, Telegram bot tokens, OpenAI API keys, OAuth credentials, live workflow exports, personal mailbox addresses, or Telegram chat IDs. See [docs/security.md](docs/security.md).
+Never commit `.env`, n8n exports containing credentials, production execution data, email bodies or Telegram identifiers. See [Security](docs/security.md) and [Architecture](docs/architecture.md).

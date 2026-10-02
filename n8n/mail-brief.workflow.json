@@ -1,5 +1,8 @@
 {
-  "name": "Mail Brief — template",
+  "name": "Mail Brief",
+  "description": null,
+  "active": true,
+  "isArchived": false,
   "nodes": [
     {
       "parameters": {
@@ -7,12 +10,11 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 1 * * *"
+              "expression": "50 7 * * *"
             }
           ]
         }
       },
-      "id": "dailycollectionschedule_zqld0p",
       "name": "Daily collection schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -23,26 +25,28 @@
     },
     {
       "parameters": {
-        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages?q=newer_than:3d&maxResults=50",
+        "url": "={{ \"https://gmail.googleapis.com/gmail/v1/users/me/messages?q=after:\" + Math.floor($now.setZone(\"Europe/Moscow\").minus({days: 1}).startOf(\"day\").toUTC().toSeconds() - 1) + \"+before:\" + Math.floor($now.setZone(\"Europe/Moscow\").startOf(\"day\").toUTC().toSeconds()) + \"&maxResults=100\" }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "oAuth2Api",
         "options": {}
       },
-      "id": "listgmailmessages_s7nt3o",
       "name": "List Gmail messages",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         400,
         48
-      ]
+      ],
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "fieldToSplitOut": "messages",
         "options": {}
       },
-      "id": "splitgmailmessageids_y8v92l",
       "name": "Split Gmail message IDs",
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
@@ -53,62 +57,30 @@
     },
     {
       "parameters": {
-        "url": "={{'https://gmail.googleapis.com/gmail/v1/users/me/messages/'+$json.id+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date'}}",
+        "url": "={{\"https://gmail.googleapis.com/gmail/v1/users/me/messages/\"+$json.id+\"?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=Message-ID\"}}",
         "authentication": "genericCredentialType",
         "genericAuthType": "oAuth2Api",
         "options": {}
       },
-      "id": "readgmailmetadata_9fnnza",
       "name": "Read Gmail metadata",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         880,
         48
-      ]
+      ],
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "source",
-              "name": "source",
-              "value": "Gmail",
-              "type": "string"
-            },
-            {
-              "id": "receivedAt",
-              "name": "receivedAt",
-              "value": "={{$json.payload.headers.find(h => h.name === 'Date')?.value || $now.toISO()}}",
-              "type": "string"
-            },
-            {
-              "id": "from",
-              "name": "from",
-              "value": "={{$json.payload.headers.find(h => h.name === 'From')?.value || ''}}",
-              "type": "string"
-            },
-            {
-              "id": "subject",
-              "name": "subject",
-              "value": "={{$json.payload.headers.find(h => h.name === 'Subject')?.value || ''}}",
-              "type": "string"
-            },
-            {
-              "id": "briefDate",
-              "name": "briefDate",
-              "value": "={{DateTime.fromRFC2822($json.payload.headers.find(h => h.name === 'Date')?.value || '').setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
+        "jsCode": "const collectedAt = $now.toUTC().toISO();\nreturn items.map(item => {\n  const mail=item.json, h=Object.fromEntries((mail.payload?.headers||[]).map(x=>[x.name.toLowerCase(),x.value]));\n  const receivedAt=h.date?DateTime.fromRFC2822(h.date).toUTC().toISO():collectedAt;\n  return {json:{messageKey:`gmail:${mail.id}`,source:'gmail',imapSource:'',mailbox:'rinshaydi@gmail.com',providerMessageId:mail.id||'',rfcMessageId:h['message-id']||'',threadId:mail.threadId||'',fromName:h.from||'',fromEmail:'',subject:h.subject||'',bodyPreview:(mail.snippet||'').slice(0,500),receivedAt,briefDate:DateTime.fromISO(receivedAt).setZone('Europe/Moscow').toFormat('yyyy-MM-dd'),firstSeenAt:receivedAt,lastSeenAt:collectedAt,priority:'unclassified',replyRequired:'unknown',replyStatus:'unclassified',replyMessageId:'',matchConfidence:'',closedReason:''}};\n});"
       },
-      "id": "normalizegmailmessage_l0hp0j",
       "name": "Normalize Gmail message",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         1104,
         48
@@ -119,31 +91,26 @@
         "assignments": {
           "assignments": [
             {
-              "id": "source",
               "name": "source",
-              "value": "Yandex IMAP account",
+              "value": "rishgroup@yandex.ru",
               "type": "string"
             },
             {
-              "id": "receivedAt",
               "name": "receivedAt",
               "value": "={{$json.date || $now.toISO()}}",
               "type": "string"
             },
             {
-              "id": "from",
               "name": "from",
               "value": "={{$json.from?.value?.[0]?.address || $json.from?.text || $json.from || ''}}",
               "type": "string"
             },
             {
-              "id": "subject",
               "name": "subject",
               "value": "={{$json.subject || ''}}",
               "type": "string"
             },
             {
-              "id": "briefDate",
               "name": "briefDate",
               "value": "={{$now.setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
               "type": "string"
@@ -152,7 +119,6 @@
         },
         "options": {}
       },
-      "id": "normalizeyandexmessage_fpq4c6",
       "name": "Normalize Yandex message",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -163,47 +129,29 @@
     },
     {
       "parameters": {
-        "options": {}
-      },
-      "id": "imaprshaidimailru_ll7zwb",
-      "name": "IMAP — Mail.ru IMAP account 1",
-      "type": "n8n-nodes-base.emailReadImap",
-      "typeVersion": 2.1,
-      "position": [
-        160,
-        608
-      ]
-    },
-    {
-      "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "source",
               "name": "source",
-              "value": "Mail.ru IMAP account 1",
+              "value": "rshaidi@mail.ru",
               "type": "string"
             },
             {
-              "id": "receivedAt",
               "name": "receivedAt",
               "value": "={{$json.date || $now.toISO()}}",
               "type": "string"
             },
             {
-              "id": "from",
               "name": "from",
               "value": "={{$json.from?.value?.[0]?.address || $json.from?.text || $json.from || ''}}",
               "type": "string"
             },
             {
-              "id": "subject",
               "name": "subject",
               "value": "={{$json.subject || ''}}",
               "type": "string"
             },
             {
-              "id": "briefDate",
               "name": "briefDate",
               "value": "={{$now.setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
               "type": "string"
@@ -212,8 +160,7 @@
         },
         "options": {}
       },
-      "id": "normalizershaidimailru_effnzi",
-      "name": "Normalize Mail.ru IMAP account 1",
+      "name": "Normalize rshaidi@mail.ru",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
@@ -223,47 +170,29 @@
     },
     {
       "parameters": {
-        "options": {}
-      },
-      "id": "imaprinatfsinmailru_r2gi8r",
-      "name": "IMAP — Mail.ru IMAP account 2",
-      "type": "n8n-nodes-base.emailReadImap",
-      "typeVersion": 2.1,
-      "position": [
-        160,
-        768
-      ]
-    },
-    {
-      "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "source",
               "name": "source",
-              "value": "Mail.ru IMAP account 2",
+              "value": "rinat.fsin@mail.ru",
               "type": "string"
             },
             {
-              "id": "receivedAt",
               "name": "receivedAt",
               "value": "={{$json.date || $now.toISO()}}",
               "type": "string"
             },
             {
-              "id": "from",
               "name": "from",
               "value": "={{$json.from?.value?.[0]?.address || $json.from?.text || $json.from || ''}}",
               "type": "string"
             },
             {
-              "id": "subject",
               "name": "subject",
               "value": "={{$json.subject || ''}}",
               "type": "string"
             },
             {
-              "id": "briefDate",
               "name": "briefDate",
               "value": "={{$now.setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
               "type": "string"
@@ -272,8 +201,7 @@
         },
         "options": {}
       },
-      "id": "normalizerinatfsinmailru_hxsdxq",
-      "name": "Normalize Mail.ru IMAP account 2",
+      "name": "Normalize rinat.fsin@mail.ru",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
@@ -283,24 +211,36 @@
     },
     {
       "parameters": {
+        "operation": "upsert",
         "dataTableId": {
           "__rl": true,
-          "value": "REPLACE_WITH_YOUR_DATA_TABLE_ID",
-          "mode": "id"
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "messageKey",
+              "keyValue": "={{$json.messageKey}}"
+            }
+          ]
         },
         "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "source": "={{$json.source}}",
-            "receivedAt": "={{$json.receivedAt}}",
-            "from": "={{$json.from}}",
-            "subject": "={{$json.subject}}",
-            "briefDate": "={{$json.briefDate}}"
-          },
+          "mappingMode": "autoMapInputData",
+          "value": {},
           "schema": [
             {
-              "id": "source",
-              "displayName": "source",
+              "displayName": "answeredAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "bodyPreview",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -308,7 +248,126 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "receivedAt",
+              "displayName": "briefDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "firstSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "imapSource",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastBriefedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "mailbox",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "matchConfidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "messageKey",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "otherCategory",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "providerMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
               "displayName": "receivedAt",
               "required": false,
               "defaultMatch": false,
@@ -317,8 +376,7 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "from",
-              "displayName": "from",
+              "displayName": "replyMessageId",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -326,7 +384,38 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "subject",
+              "displayName": "replyRequired",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "rfcMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
               "displayName": "subject",
               "required": false,
               "defaultMatch": false,
@@ -335,8 +424,7 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "briefDate",
-              "displayName": "briefDate",
+              "displayName": "threadId",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -345,10 +433,11 @@
             }
           ]
         },
-        "options": {}
+        "options": {
+          "optimizeBulk": true
+        }
       },
-      "id": "storemessagemetadata_2pt6i9",
-      "name": "Store message metadata",
+      "name": "Upsert Mail Ledger",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
@@ -362,12 +451,11 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "5 1 * * *"
+              "expression": "0 8 * * *"
             }
           ]
         }
       },
-      "id": "dailymailbriefschedule_qwvqlu",
       "name": "Daily Mail Brief schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -377,22 +465,10 @@
       ]
     },
     {
-      "parameters": {},
-      "id": "manualbrieftest_53mhps",
-      "name": "Manual brief test",
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [
-        160,
-        304
-      ]
-    },
-    {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "targetDate",
               "name": "targetDate",
               "value": "={{$now.setZone('Europe/Moscow').minus({days: 1}).toFormat('yyyy-MM-dd')}}",
               "type": "string"
@@ -401,7 +477,6 @@
         },
         "options": {}
       },
-      "id": "preparetargetdate_jnf9h3",
       "name": "Prepare target date",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -415,8 +490,9 @@
         "operation": "get",
         "dataTableId": {
           "__rl": true,
-          "value": "REPLACE_WITH_YOUR_DATA_TABLE_ID",
-          "mode": "id"
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
         },
         "matchType": "allConditions",
         "filters": {
@@ -429,14 +505,14 @@
         },
         "returnAll": true
       },
-      "id": "getyesterdaymessages_e6btx5",
       "name": "Get yesterday messages",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
         640,
         272
-      ]
+      ],
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -444,7 +520,6 @@
         "destinationFieldName": "messages",
         "options": {}
       },
-      "id": "aggregatemessages_r7ot2q",
       "name": "Aggregate messages",
       "type": "n8n-nodes-base.aggregate",
       "typeVersion": 1,
@@ -464,74 +539,54 @@
         "responses": {
           "values": [
             {
-              "content": "=Ты формируешь личный утренний почтовый бриф на русском. Дата: {{ $node['Prepare target date'].json.targetDate }}. Используй только source, from и subject: {{ JSON.stringify($json.messages) }}. Верни только текст Telegram. Красная категория: деньги, банк, налоги, договоры, госорганы, безопасность, дедлайны, здоровье, семья или действие сегодня. Жёлтая: рабочие задачи, документы, клиенты или встречи в ближайшие дни. Приглашения, вакансии, подписки, новости, маркетинг и рассылки — «Прочее». Формат: 📬 Почта · ДД.ММ.ГГГГ\n\n🔴 Важно сегодня · N\n• Отправитель — тема\n  📬 адрес ящика\n\n🟡 На этой неделе · N\n• Отправитель — тема\n  📬 адрес ящика\n\n⚪ Прочее · N. Указывай фактический source под каждым красным и жёлтым письмом, не придумывай адреса и не указывай source в «Прочее». Если категория пуста, показывай только её заголовок с 0."
+              "content": "=Ты классифицируешь метаданные личной почты. Дата: {{ $node['Prepare target date'].json.targetDate }}. Входной массив: {{ JSON.stringify($json.messages) }}.\nВерни ТОЛЬКО валидный JSON-массив. Для каждого входного messageKey верни: {\"messageKey\":\"...\",\"priority\":\"important|medium|other\",\"replyRequired\":\"required|not_required|unknown\",\"replyStatus\":\"awaiting_reply|no_reply_required\",\"otherCategory\":\"newsletter|notification|advertising|other\"}.\nImportant: деньги, банк, налоги, договоры, госорганы, безопасность, здоровье, семья, дедлайн или действие сегодня. Medium: реальные рабочие документы, клиенты, встречи и задачи ближайших дней. Other: новости, маркетинг, вакансии, мероприятия, подписки, рассылки, уведомления. Для Important/Medium ставь otherCategory=\"\". Если ответ явно требуется, replyRequired=\"required\" и replyStatus=\"awaiting_reply\". Если ответ не нужен, replyRequired=\"not_required\" и replyStatus=\"no_reply_required\". Статус answered не назначай."
             }
           ]
         },
         "builtInTools": {},
         "options": {}
       },
-      "id": "classifyandformatbrief_dr65yj",
       "name": "Classify and format brief",
       "type": "@n8n/n8n-nodes-langchain.openAi",
       "typeVersion": 2.3,
       "position": [
         1120,
         272
-      ]
+      ],
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      }
     },
     {
       "parameters": {
-        "chatId": "YOUR_TELEGRAM_CHAT_ID",
-        "text": "={{ $json.output[0].content[0].text }}",
+        "chatId": "={{ $env.RI_TELEGRAM_CHAT_ID }}",
+        "text": "={{$json.text}}",
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "parse_mode": "HTML"
         }
       },
-      "id": "sendmailbrieftoriassista_e3970t",
       "name": "Send Mail Brief to RI Assistant",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
         1376,
         272
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "deleteRows",
-        "dataTableId": {
-          "__rl": true,
-          "value": "REPLACE_WITH_YOUR_DATA_TABLE_ID",
-          "mode": "id"
-        },
-        "matchType": "allConditions",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "briefDate",
-              "keyValue": "={{$node['Prepare target date'].json.targetDate}}"
-            }
-          ]
-        },
-        "options": {}
+      ],
+      "webhookId": "a97ff07e-a7a6-440d-a265-1c37c72f66ba",
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
       },
-      "id": "removesentrows_lrvmqp",
-      "name": "Remove sent rows",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        1632,
-        272
-      ]
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
-        "content": "## Mail Brief → RI Assistant\n\nFour connected mailboxes feed one metadata-only internal queue. At 08:05 Moscow the workflow classifies **yesterday’s** subjects and sends one Telegram brief to RI Assistant.\n\nNo Google Sheets, no email bodies or attachments. The fifth mailbox `optional additional mailbox` is intentionally outside the workflow until its VK ID confirmation and app password are complete.",
+        "content": "## Mail Brief → RI Assistant\n\nFour connected mailboxes feed one metadata-only internal queue. At 08:05 Moscow the workflow classifies **yesterday’s** subjects and sends one Telegram brief to RI Assistant.\n\nNo Google Sheets, no email bodies or attachments. The fifth mailbox `ultra_k@bk.ru` is intentionally outside the workflow until its VK ID confirmation and app password are complete.",
         "height": 150,
         "width": 1540
       },
-      "id": "mailbriefoverview_3mqsaj",
       "name": "Mail Brief overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -541,14 +596,6 @@
       ]
     },
     {
-      "id": "keepgmailyesterday_6m7k",
-      "name": "Keep Gmail messages from yesterday",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1320,
-        40
-      ],
       "parameters": {
         "conditions": {
           "options": {
@@ -559,7 +606,6 @@
           },
           "conditions": [
             {
-              "id": "gmail-yesterday",
               "leftValue": "={{$json.briefDate}}",
               "rightValue": "={{$now.setZone('Europe/Moscow').minus({days: 1}).toFormat('yyyy-MM-dd')}}",
               "operator": {
@@ -572,236 +618,3585 @@
           "combinator": "and"
         },
         "options": {}
+      },
+      "name": "Keep Gmail messages from yesterday",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://imap-status-tracker:8080/internal/messages",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ date: $now.setZone(\"Europe/Moscow\").minus({ days: 1 }).toFormat(\"yyyy-MM-dd\") }) }}",
+        "options": {}
+      },
+      "name": "Fetch IMAP metadata",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        430,
+        260
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "name": "Split IMAP records",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        650,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const collectedAt=$now.toUTC().toISO();\nreturn items.filter(i=>i.json?.rfcMessageId).map(i=>{\n  const m=i.json,receivedAt=m.receivedAt||collectedAt;\n  return {json:{messageKey:`imap:${m.source}:${m.rfcMessageId}`,source:'imap',imapSource:m.source||'',mailbox:m.mailbox||m.source,providerMessageId:m.providerMessageId||'',rfcMessageId:m.rfcMessageId,threadId:'',fromName:m.from||'',fromEmail:'',subject:m.subject||'',bodyPreview:'',receivedAt,briefDate:DateTime.fromISO(receivedAt).setZone('Europe/Moscow').toFormat('yyyy-MM-dd'),firstSeenAt:receivedAt,lastSeenAt:collectedAt,priority:'unclassified',replyRequired:'unknown',replyStatus:'unclassified',replyMessageId:'',matchConfidence:'',closedReason:''}};\n});"
+      },
+      "name": "Normalize IMAP records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.output?.[0]?.content?.[0]?.text || '[]';\nconst text = raw.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '').trim();\nlet rows; try { rows = JSON.parse(text); } catch { throw new Error('classification_json_invalid'); }\nif (!Array.isArray(rows)) throw new Error('classification_must_be_array');\nreturn rows.filter(row => row && typeof row.messageKey === 'string').map(row => ({json:{messageKey:row.messageKey,priority:['important','medium','other'].includes(row.priority)?row.priority:'other',replyRequired:['required','not_required','unknown'].includes(row.replyRequired)?row.replyRequired:'unknown',replyStatus:row.replyRequired === 'required' ? 'awaiting_reply' : 'no_reply_required',otherCategory:['newsletter','notification','advertising','other'].includes(row.otherCategory)?row.otherCategory:'other'}}));"
+      },
+      "name": "Parse mail classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "messageKey",
+              "keyValue": "={{$json.messageKey}}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": [
+            {
+              "displayName": "answeredAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "bodyPreview",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "briefDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "firstSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "imapSource",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastBriefedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "mailbox",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "matchConfidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "messageKey",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "otherCategory",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "providerMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "receivedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyRequired",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "rfcMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "threadId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Update Mail Ledger classification",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1550,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "58 7 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Daily reply status refresh",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        980
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "source",
+              "keyValue": "imap"
+            },
+            {
+              "keyName": "replyStatus",
+              "keyValue": "awaiting_reply"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "name": "Get IMAP awaiting replies",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        390,
+        980
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "messages",
+        "options": {}
+      },
+      "name": "Aggregate IMAP awaiting replies",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        620,
+        980
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://imap-status-tracker:8080/internal/reply-status",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ items: ($json.messages || []).map(m => ({ source: m.imapSource, rfcMessageId: m.rfcMessageId })) }) }}",
+        "options": {}
+      },
+      "name": "Check IMAP Sent replies",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        850,
+        980
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "name": "Split IMAP reply statuses",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        980
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lookup = new Map($items('Get IMAP awaiting replies').map(item => [`${item.json.imapSource}:${item.json.rfcMessageId}`, item.json]));\nreturn items.filter(item => item.json?.answered).map(item => {\n  const reply = item.json;\n  const original = lookup.get(`${reply.source}:${reply.rfcMessageId}`);\n  if (!original) return null;\n  return {json:{messageKey:original.messageKey,replyStatus:'answered',replyMessageId:reply.replyMessageId||'',answeredAt:reply.answeredAt||$now.toUTC().toISO(),matchConfidence:reply.matchConfidence||'header'}};\n}).filter(Boolean);"
+      },
+      "name": "Normalize confirmed IMAP replies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        980
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "messageKey",
+              "keyValue": "={{$json.messageKey}}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": [
+            {
+              "displayName": "answeredAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "bodyPreview",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "briefDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "firstSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "imapSource",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastBriefedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "mailbox",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "matchConfidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "messageKey",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "otherCategory",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "providerMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "receivedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyRequired",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "rfcMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "threadId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Mark IMAP replies answered",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1530,
+        980
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "source",
+              "keyValue": "gmail"
+            },
+            {
+              "keyName": "replyStatus",
+              "keyValue": "awaiting_reply"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "name": "Get Gmail awaiting replies",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        390,
+        1160
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "={{\"https://gmail.googleapis.com/gmail/v1/users/me/threads/\"+$json.threadId+\"?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Date\"}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "options": {}
+      },
+      "name": "Read Gmail reply threads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        650,
+        1160
+      ],
+      "credentials": {
+        "_comment": "Configure credentials in n8n before activation."
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const originals = $items('Get Gmail awaiting replies');\nreturn items.map((item, index) => {\n  const thread = item.json;\n  const original = originals[index]?.json;\n  if (!original || !thread.messages) return null;\n  const originalAt = DateTime.fromISO(original.receivedAt).toMillis();\n  const sent = thread.messages.find(message =>\n    Array.isArray(message.labelIds) && message.labelIds.includes('SENT') &&\n    message.id !== original.providerMessageId &&\n    Number(message.internalDate || 0) > originalAt\n  );\n  if (!sent) return null;\n  const headers = Object.fromEntries((sent.payload?.headers || []).map(h => [h.name.toLowerCase(), h.value]));\n  return {json:{messageKey:original.messageKey,replyStatus:'answered',replyMessageId:sent.id||headers['message-id']||'',answeredAt:DateTime.fromMillis(Number(sent.internalDate)).toUTC().toISO(),matchConfidence:'gmail_thread'}};\n}).filter(Boolean);"
+      },
+      "name": "Normalize confirmed Gmail replies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        890,
+        1160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "messageKey",
+              "keyValue": "={{$json.messageKey}}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": [
+            {
+              "displayName": "answeredAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "bodyPreview",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "briefDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "closedReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "firstSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "fromName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "imapSource",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastBriefedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "mailbox",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "matchConfidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "messageKey",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "otherCategory",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "providerMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "receivedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "date",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyRequired",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "replyStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "rfcMessageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "displayName": "threadId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Mark Gmail replies answered",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1140,
+        1160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5 8 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Daily executive Mail Brief",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        1320
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "targetDate",
+              "value": "={{$now.setZone(\"Europe/Moscow\").minus({days: 1}).toFormat(\"yyyy-MM-dd\")}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Prepare render date",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        160,
+        1400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "briefDate",
+              "keyValue": "={{$json.targetDate}}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "name": "Get classified daily messages",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        390,
+        1400
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "messages",
+        "options": {}
+      },
+      "name": "Aggregate classified daily messages",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        620,
+        1400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Iwldh7bf1YfkjhqF",
+          "mode": "list",
+          "cachedResultName": "RI Assistant Mail Ledger"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "replyStatus",
+              "keyValue": "awaiting_reply"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "name": "Get Awaiting Reply",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        850,
+        1400
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const health=$getWorkflowStaticData('global').sourceHealth||{};\nconst checkDay=$now.setZone('Europe/Moscow').toISODate();\nconst warnings=['Gmail','IMAP'].flatMap(source=>{\n  const h=health[source];\n  if(!h || h.date!==checkDay) return ['Источник '+source+' не подтвердил сбор за сегодня — данные брифа неполные.'];\n  if(!h.ok) return [(h.failed?.length ? h.failed.join(', ') : source)+' недоступен — данные брифа неполные.'];\n  return [];\n});\nconst targetDate=$node['Prepare render date'].json.targetDate;\nconst daily=(($items('Aggregate classified daily messages')[0]?.json?.messages)||[]).filter(m=>m?.messageKey);\nconst awaiting=items.map(item=>item.json).filter(m=>m?.messageKey&&m.briefDate!==targetDate);\nconst date=DateTime.fromFormat(targetDate,'yyyy-MM-dd').setLocale('ru').toFormat('d MMMM');\nconst clean=value=>String(value??'')\n  .replace(/<[^>]*>/g,' ')\n  .replace(/\b[w.+-]+@[w.-]+.w+\b/gi,' ')\n  .replace(/s*[/|]+s*/g,' — ')\n  .replace(/s+/g,' ')\n  .replace(/^[s,;:·—–-]+|[s,;:·—–-]+$/g,'')\n  .trim();\nconst sourceLabel=mail=>{\n  const raw=String(mail.mailbox||mail.source||'').toLowerCase();\n  if(raw.includes('gmail')) return 'Gmail';\n  if(raw.includes('yandex')||raw.includes('ya.ru')) return 'Yandex';\n  if(raw.includes('mail.ru')) return 'Mail.ru';\n  return '';\n};\nconst status=mail=>mail.replyStatus==='answered'\n  ? 'Уже отвечено'\n  : mail.replyRequired==='required' ? 'Нужен ответ' : 'Действий не требуется';\nconst summary=mail=>{\n  const text=clean(mail.bodyPreview);\n  const subject=clean(mail.subject);\n  if(!text||text.toLocaleLowerCase()===subject.toLocaleLowerCase()) return '';\n  return text.length>160 ? text.slice(0,157).trimEnd()+'…' : text;\n};\nconst describe=(mail,index)=>{\n  const sender=clean(mail.fromName)||'Отправитель не указан';\n  const subject=clean(mail.subject)||'Без темы';\n  const detail=summary(mail);\n  const source=sourceLabel(mail);\n  return [(index+1)+'. '+sender+' — '+subject,detail&&'   '+detail,'   '+status(mail)+(source ? ' · '+source : '')].filter(Boolean).join('\\n');\n};\nconst limited=rows=>rows.slice(0,6).map(describe).join('\\n\\n')+(rows.length>6?'\\n\\nЕщё '+(rows.length-6):'');\nconst important=daily.filter(m=>m.priority==='important');\nconst medium=daily.filter(m=>m.priority==='medium');\nconst other=daily.filter(m=>m.priority==='other');\nconst counts=other.reduce((acc,mail)=>{\n  const key=['newsletter','notification','advertising'].includes(mail.otherCategory)?mail.otherCategory:'other';\n  acc[key]=(acc[key]||0)+1;\n  return acc;\n},{});\nconst otherLabels={newsletter:'Рассылки',notification:'Уведомления',advertising:'Реклама',other:'Прочее'};\nconst otherText=Object.entries(otherLabels).filter(([key])=>counts[key]).map(([key,label])=>label+' — '+counts[key]).join(' · ')||'Нет новых писем.';\nconst sections=['Почта за '+date];\nif(warnings.length) sections.push(warnings.join('\\n'));\nif(!daily.length&&!warnings.length) sections.push('Новых писем за вчера нет.');\nsections.push(important.length?'ВАЖНОЕ · '+important.length+'\\n\\n'+limited(important):'ВАЖНОЕ · 0');\nsections.push(medium.length?'СРЕДНЕЕ · '+medium.length+'\\n\\n'+limited(medium):'СРЕДНЕЕ · 0');\nsections.push(awaiting.length?'ОЖИДАЕТ ОТВЕТА · '+awaiting.length+'\\n\\n'+limited(awaiting):'ОЖИДАЕТ ОТВЕТА · нет открытых писем');\nsections.push('ПРОЧЕЕ\\n'+otherText);\nconst escapeHtml=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nreturn [{json:{text:escapeHtml(sections.join('\\n\\n'))}}];\r\n"
+      },
+      "name": "Format executive Mail Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        1400
+      ]
+    },
+    {
+      "name": "Record Gmail failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        900
+      ],
+      "parameters": {
+        "jsCode": "const s=$getWorkflowStaticData('global'); const d=$now.setZone('Europe/Moscow').toISODate(); s.sourceHealth=s.sourceHealth||{}; s.sourceHealth['Gmail']={date:d,ok:false}; return [];"
       }
     },
     {
-      "id": "imapyandex_4m98s",
-      "name": "IMAP — Yandex IMAP account",
-      "type": "n8n-nodes-base.emailReadImap",
-      "typeVersion": 2.1,
+      "name": "Record IMAP failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        160,
-        440
+        800,
+        1100
       ],
       "parameters": {
-        "downloadAttachments": false,
-        "options": {}
+        "jsCode": "const s=$getWorkflowStaticData('global'); const d=$now.setZone('Europe/Moscow').toISODate(); s.sourceHealth=s.sourceHealth||{}; s.sourceHealth['IMAP']={date:d,ok:false}; return [];"
+      }
+    },
+    {
+      "name": "Record Gmail collection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        700
+      ],
+      "parameters": {
+        "jsCode": "const s=$getWorkflowStaticData('global'), d=$now.setZone('Europe/Moscow').toISODate();\ns.sourceHealth=s.sourceHealth||{};\nconst failed=items.flatMap(i=>i.json.errorSources||[]);\nconst previous=s.sourceHealth[\"Gmail\"];\ns.sourceHealth[\"Gmail\"]={date:d,ok:failed.length===0 && !(previous?.date===d && previous.ok===false),failed};\nreturn items;"
+      }
+    },
+    {
+      "name": "Record IMAP collection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        800
+      ],
+      "parameters": {
+        "jsCode": "const s=$getWorkflowStaticData('global'), d=$now.setZone('Europe/Moscow').toISODate();\ns.sourceHealth=s.sourceHealth||{};\nconst failed=items.flatMap(i=>i.json.errorSources||[]);\nconst previous=s.sourceHealth[\"IMAP\"];\ns.sourceHealth[\"IMAP\"]={date:d,ok:failed.length===0 && !(previous?.date===d && previous.ok===false),failed};\nreturn items;"
       }
     }
   ],
   "connections": {
-    "Daily collection schedule": {
+    "Parse mail classification": {
       "main": [
-        [
-          {
-            "node": "List Gmail messages",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        {
+          "node": "Update Mail Ledger classification",
+          "type": "main",
+          "index": 0
+        }
       ]
     },
-    "List Gmail messages": {
+    "Keep Gmail messages from yesterday": {
       "main": [
-        [
-          {
-            "node": "Split Gmail message IDs",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Split Gmail message IDs": {
-      "main": [
-        [
-          {
-            "node": "Read Gmail metadata",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Read Gmail metadata": {
-      "main": [
-        [
-          {
-            "node": "Normalize Gmail message",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Normalize Gmail message": {
-      "main": [
-        [
-          {
-            "node": "Keep Gmail messages from yesterday",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        {
+          "node": "Upsert Mail Ledger",
+          "type": "main",
+          "index": 0
+        }
       ]
     },
     "Normalize Yandex message": {
       "main": [
-        [
-          {
-            "node": "Store message metadata",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "IMAP — Mail.ru IMAP account 1": {
-      "main": [
-        [
-          {
-            "node": "Normalize Mail.ru IMAP account 1",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Normalize Mail.ru IMAP account 1": {
-      "main": [
-        [
-          {
-            "node": "Store message metadata",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "IMAP — Mail.ru IMAP account 2": {
-      "main": [
-        [
-          {
-            "node": "Normalize Mail.ru IMAP account 2",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Normalize Mail.ru IMAP account 2": {
-      "main": [
-        [
-          {
-            "node": "Store message metadata",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Daily Mail Brief schedule": {
-      "main": [
-        [
-          {
-            "node": "Prepare target date",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Manual brief test": {
-      "main": [
-        [
-          {
-            "node": "Prepare target date",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        {
+          "node": "Upsert Mail Ledger",
+          "type": "main",
+          "index": 0
+        }
       ]
     },
     "Prepare target date": {
       "main": [
-        [
+        {
+          "node": "Get yesterday messages",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Daily reply status refresh": {
+      "main": [
+        {
+          "node": "Get IMAP awaiting replies",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Get Gmail awaiting replies",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Fetch IMAP metadata": {
+      "main": [
+        {
+          "node": "Record IMAP collection",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Record IMAP failure",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize confirmed IMAP replies": {
+      "main": [
+        {
+          "node": "Mark IMAP replies answered",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Daily collection schedule": {
+      "main": [
+        {
+          "node": "List Gmail messages",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Fetch IMAP metadata",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Aggregate IMAP awaiting replies": {
+      "main": [
+        {
+          "node": "Check IMAP Sent replies",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Daily executive Mail Brief": {
+      "main": [
+        {
+          "node": "Prepare render date",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Check IMAP Sent replies": {
+      "main": [
+        {
+          "node": "Split IMAP reply statuses",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Record IMAP failure",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize rinat.fsin@mail.ru": {
+      "main": [
+        {
+          "node": "Upsert Mail Ledger",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Split IMAP records": {
+      "main": [
+        {
+          "node": "Normalize IMAP records",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize Gmail message": {
+      "main": [
+        {
+          "node": "Keep Gmail messages from yesterday",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Daily Mail Brief schedule": {
+      "main": [
+        {
+          "node": "Prepare target date",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Split Gmail message IDs": {
+      "main": [
+        {
+          "node": "Read Gmail metadata",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get Awaiting Reply": {
+      "main": [
+        {
+          "node": "Format executive Mail Brief",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "List Gmail messages": {
+      "main": [
+        {
+          "node": "Record Gmail collection",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Record Gmail failure",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize confirmed Gmail replies": {
+      "main": [
+        {
+          "node": "Mark Gmail replies answered",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize IMAP records": {
+      "main": [
+        {
+          "node": "Upsert Mail Ledger",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get classified daily messages": {
+      "main": [
+        {
+          "node": "Aggregate classified daily messages",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Split IMAP reply statuses": {
+      "main": [
+        {
+          "node": "Normalize confirmed IMAP replies",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get IMAP awaiting replies": {
+      "main": [
+        {
+          "node": "Aggregate IMAP awaiting replies",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Classify and format brief": {
+      "main": [
+        {
+          "node": "Parse mail classification",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Read Gmail reply threads": {
+      "main": [
+        {
+          "node": "Normalize confirmed Gmail replies",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Record Gmail failure",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Normalize rshaidi@mail.ru": {
+      "main": [
+        {
+          "node": "Upsert Mail Ledger",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Aggregate classified daily messages": {
+      "main": [
+        {
+          "node": "Get Awaiting Reply",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Prepare render date": {
+      "main": [
+        {
+          "node": "Get classified daily messages",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get Gmail awaiting replies": {
+      "main": [
+        {
+          "node": "Read Gmail reply threads",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Get yesterday messages": {
+      "main": [
+        {
+          "node": "Aggregate messages",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Read Gmail metadata": {
+      "main": [
+        {
+          "node": "Normalize Gmail message",
+          "type": "main",
+          "index": 0
+        },
+        {
+          "node": "Record Gmail failure",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Aggregate messages": {
+      "main": [
+        {
+          "node": "Classify and format brief",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Format executive Mail Brief": {
+      "main": [
+        {
+          "node": "Send Mail Brief to RI Assistant",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Record Gmail collection": {
+      "main": [
+        {
+          "node": "Split Gmail message IDs",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    },
+    "Record IMAP collection": {
+      "main": [
+        {
+          "node": "Split IMAP records",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Europe/Moscow",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "oSwxa849eJWEP3AK",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "activeVersionId": "22243623-dd0d-4c90-bde3-8466118ccb84",
+  "versionCounter": 39,
+  "triggerCount": 4,
+  "activeVersion": {
+    "workflowId": "AMQW0ZBBPVh1Lkx2",
+    "nodes": [
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "cronExpression",
+                "expression": "50 7 * * *"
+              }
+            ]
+          }
+        },
+        "name": "Daily collection schedule",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          160,
+          48
+        ]
+      },
+      {
+        "parameters": {
+          "url": "={{ \"https://gmail.googleapis.com/gmail/v1/users/me/messages?q=after:\" + Math.floor($now.setZone(\"Europe/Moscow\").minus({days: 1}).startOf(\"day\").toUTC().toSeconds() - 1) + \"+before:\" + Math.floor($now.setZone(\"Europe/Moscow\").startOf(\"day\").toUTC().toSeconds()) + \"&maxResults=100\" }}",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "oAuth2Api",
+          "options": {}
+        },
+        "name": "List Gmail messages",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          400,
+          48
+        ],
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "parameters": {
+          "fieldToSplitOut": "messages",
+          "options": {}
+        },
+        "name": "Split Gmail message IDs",
+        "type": "n8n-nodes-base.splitOut",
+        "typeVersion": 1,
+        "position": [
+          656,
+          48
+        ]
+      },
+      {
+        "parameters": {
+          "url": "={{\"https://gmail.googleapis.com/gmail/v1/users/me/messages/\"+$json.id+\"?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=Message-ID\"}}",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "oAuth2Api",
+          "options": {}
+        },
+        "name": "Read Gmail metadata",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          880,
+          48
+        ],
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "parameters": {
+          "jsCode": "const collectedAt = $now.toUTC().toISO();\nreturn items.map(item => {\n  const mail=item.json, h=Object.fromEntries((mail.payload?.headers||[]).map(x=>[x.name.toLowerCase(),x.value]));\n  const receivedAt=h.date?DateTime.fromRFC2822(h.date).toUTC().toISO():collectedAt;\n  return {json:{messageKey:`gmail:${mail.id}`,source:'gmail',imapSource:'',mailbox:'rinshaydi@gmail.com',providerMessageId:mail.id||'',rfcMessageId:h['message-id']||'',threadId:mail.threadId||'',fromName:h.from||'',fromEmail:'',subject:h.subject||'',bodyPreview:(mail.snippet||'').slice(0,500),receivedAt,briefDate:DateTime.fromISO(receivedAt).setZone('Europe/Moscow').toFormat('yyyy-MM-dd'),firstSeenAt:receivedAt,lastSeenAt:collectedAt,priority:'unclassified',replyRequired:'unknown',replyStatus:'unclassified',replyMessageId:'',matchConfidence:'',closedReason:''}};\n});"
+        },
+        "name": "Normalize Gmail message",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1104,
+          48
+        ]
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "name": "source",
+                "value": "rishgroup@yandex.ru",
+                "type": "string"
+              },
+              {
+                "name": "receivedAt",
+                "value": "={{$json.date || $now.toISO()}}",
+                "type": "string"
+              },
+              {
+                "name": "from",
+                "value": "={{$json.from?.value?.[0]?.address || $json.from?.text || $json.from || ''}}",
+                "type": "string"
+              },
+              {
+                "name": "subject",
+                "value": "={{$json.subject || ''}}",
+                "type": "string"
+              },
+              {
+                "name": "briefDate",
+                "value": "={{$now.setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Normalize Yandex message",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          400,
+          448
+        ]
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "name": "source",
+                "value": "rshaidi@mail.ru",
+                "type": "string"
+              },
+              {
+                "name": "receivedAt",
+                "value": "={{$json.date || $now.toISO()}}",
+                "type": "string"
+              },
+              {
+                "name": "from",
+                "value": "={{$json.from?.value?.[0]?.address || $json.from?.text || $json.from || ''}}",
+                "type": "string"
+              },
+              {
+                "name": "subject",
+                "value": "={{$json.subject || ''}}",
+                "type": "string"
+              },
+              {
+                "name": "briefDate",
+                "value": "={{$now.setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Normalize rshaidi@mail.ru",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          400,
+          608
+        ]
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "name": "source",
+                "value": "rinat.fsin@mail.ru",
+                "type": "string"
+              },
+              {
+                "name": "receivedAt",
+                "value": "={{$json.date || $now.toISO()}}",
+                "type": "string"
+              },
+              {
+                "name": "from",
+                "value": "={{$json.from?.value?.[0]?.address || $json.from?.text || $json.from || ''}}",
+                "type": "string"
+              },
+              {
+                "name": "subject",
+                "value": "={{$json.subject || ''}}",
+                "type": "string"
+              },
+              {
+                "name": "briefDate",
+                "value": "={{$now.setZone('Europe/Moscow').toFormat('yyyy-MM-dd')}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Normalize rinat.fsin@mail.ru",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          400,
+          768
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "upsert",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "messageKey",
+                "keyValue": "={{$json.messageKey}}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "value": {},
+            "schema": [
+              {
+                "displayName": "answeredAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "bodyPreview",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "briefDate",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedReason",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "firstSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromEmail",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromName",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "imapSource",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastBriefedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "mailbox",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "matchConfidence",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "messageKey",
+                "required": false,
+                "defaultMatch": true,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "otherCategory",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "priority",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "providerMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "receivedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyRequired",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyStatus",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "rfcMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "source",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "subject",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "threadId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "options": {
+            "optimizeBulk": true
+          }
+        },
+        "name": "Upsert Mail Ledger",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          672,
+          608
+        ]
+      },
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "cronExpression",
+                "expression": "0 8 * * *"
+              }
+            ]
+          }
+        },
+        "name": "Daily Mail Brief schedule",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          160,
+          224
+        ]
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "name": "targetDate",
+                "value": "={{$now.setZone('Europe/Moscow').minus({days: 1}).toFormat('yyyy-MM-dd')}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Prepare target date",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          400,
+          272
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "briefDate",
+                "keyValue": "={{$json.targetDate}}"
+              }
+            ]
+          },
+          "returnAll": true
+        },
+        "name": "Get yesterday messages",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          640,
+          272
+        ],
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "aggregate": "aggregateAllItemData",
+          "destinationFieldName": "messages",
+          "options": {}
+        },
+        "name": "Aggregate messages",
+        "type": "n8n-nodes-base.aggregate",
+        "typeVersion": 1,
+        "position": [
+          880,
+          272
+        ]
+      },
+      {
+        "parameters": {
+          "modelId": {
+            "__rl": true,
+            "value": "gpt-5.4-mini-2026-03-17",
+            "mode": "list",
+            "cachedResultName": "GPT-5.4-MINI-2026-03-17"
+          },
+          "responses": {
+            "values": [
+              {
+                "content": "=Ты классифицируешь метаданные личной почты. Дата: {{ $node['Prepare target date'].json.targetDate }}. Входной массив: {{ JSON.stringify($json.messages) }}.\nВерни ТОЛЬКО валидный JSON-массив. Для каждого входного messageKey верни: {\"messageKey\":\"...\",\"priority\":\"important|medium|other\",\"replyRequired\":\"required|not_required|unknown\",\"replyStatus\":\"awaiting_reply|no_reply_required\",\"otherCategory\":\"newsletter|notification|advertising|other\"}.\nImportant: деньги, банк, налоги, договоры, госорганы, безопасность, здоровье, семья, дедлайн или действие сегодня. Medium: реальные рабочие документы, клиенты, встречи и задачи ближайших дней. Other: новости, маркетинг, вакансии, мероприятия, подписки, рассылки, уведомления. Для Important/Medium ставь otherCategory=\"\". Если ответ явно требуется, replyRequired=\"required\" и replyStatus=\"awaiting_reply\". Если ответ не нужен, replyRequired=\"not_required\" и replyStatus=\"no_reply_required\". Статус answered не назначай."
+              }
+            ]
+          },
+          "builtInTools": {},
+          "options": {}
+        },
+        "name": "Classify and format brief",
+        "type": "@n8n/n8n-nodes-langchain.openAi",
+        "typeVersion": 2.3,
+        "position": [
+          1120,
+          272
+        ],
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        }
+      },
+      {
+        "parameters": {
+          "chatId": "={{ $env.RI_TELEGRAM_CHAT_ID }}",
+          "text": "={{$json.text}}",
+          "additionalFields": {
+            "appendAttribution": false,
+            "parse_mode": "HTML"
+          }
+        },
+        "name": "Send Mail Brief to RI Assistant",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          1376,
+          272
+        ],
+        "webhookId": "a97ff07e-a7a6-440d-a265-1c37c72f66ba",
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000
+      },
+      {
+        "parameters": {
+          "content": "## Mail Brief → RI Assistant\n\nFour connected mailboxes feed one metadata-only internal queue. At 08:05 Moscow the workflow classifies **yesterday’s** subjects and sends one Telegram brief to RI Assistant.\n\nNo Google Sheets, no email bodies or attachments. The fifth mailbox `ultra_k@bk.ru` is intentionally outside the workflow until its VK ID confirmation and app password are complete.",
+          "height": 150,
+          "width": 1540
+        },
+        "name": "Mail Brief overview",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          160,
+          944
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$json.briefDate}}",
+                "rightValue": "={{$now.setZone('Europe/Moscow').minus({days: 1}).toFormat('yyyy-MM-dd')}}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals",
+                  "name": "filter.operator.equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "Keep Gmail messages from yesterday",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1328,
+          48
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "http://imap-status-tracker:8080/internal/messages",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ date: $now.setZone(\"Europe/Moscow\").minus({ days: 1 }).toFormat(\"yyyy-MM-dd\") }) }}",
+          "options": {}
+        },
+        "name": "Fetch IMAP metadata",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          430,
+          260
+        ],
+        "onError": "continueErrorOutput"
+      },
+      {
+        "parameters": {
+          "fieldToSplitOut": "items",
+          "options": {}
+        },
+        "name": "Split IMAP records",
+        "type": "n8n-nodes-base.splitOut",
+        "typeVersion": 1,
+        "position": [
+          650,
+          260
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const collectedAt=$now.toUTC().toISO();\nreturn items.filter(i=>i.json?.rfcMessageId).map(i=>{\n  const m=i.json,receivedAt=m.receivedAt||collectedAt;\n  return {json:{messageKey:`imap:${m.source}:${m.rfcMessageId}`,source:'imap',imapSource:m.source||'',mailbox:m.mailbox||m.source,providerMessageId:m.providerMessageId||'',rfcMessageId:m.rfcMessageId,threadId:'',fromName:m.from||'',fromEmail:'',subject:m.subject||'',bodyPreview:'',receivedAt,briefDate:DateTime.fromISO(receivedAt).setZone('Europe/Moscow').toFormat('yyyy-MM-dd'),firstSeenAt:receivedAt,lastSeenAt:collectedAt,priority:'unclassified',replyRequired:'unknown',replyStatus:'unclassified',replyMessageId:'',matchConfidence:'',closedReason:''}};\n});"
+        },
+        "name": "Normalize IMAP records",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          900,
+          260
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const raw = $json.output?.[0]?.content?.[0]?.text || '[]';\nconst text = raw.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '').trim();\nlet rows; try { rows = JSON.parse(text); } catch { throw new Error('classification_json_invalid'); }\nif (!Array.isArray(rows)) throw new Error('classification_must_be_array');\nreturn rows.filter(row => row && typeof row.messageKey === 'string').map(row => ({json:{messageKey:row.messageKey,priority:['important','medium','other'].includes(row.priority)?row.priority:'other',replyRequired:['required','not_required','unknown'].includes(row.replyRequired)?row.replyRequired:'unknown',replyStatus:row.replyRequired === 'required' ? 'awaiting_reply' : 'no_reply_required',otherCategory:['newsletter','notification','advertising','other'].includes(row.otherCategory)?row.otherCategory:'other'}}));"
+        },
+        "name": "Parse mail classification",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1320,
+          720
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "messageKey",
+                "keyValue": "={{$json.messageKey}}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "value": {},
+            "schema": [
+              {
+                "displayName": "answeredAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "bodyPreview",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "briefDate",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedReason",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "firstSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromEmail",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromName",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "imapSource",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastBriefedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "mailbox",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "matchConfidence",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "messageKey",
+                "required": false,
+                "defaultMatch": true,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "otherCategory",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "priority",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "providerMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "receivedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyRequired",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyStatus",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "rfcMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "source",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "subject",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "threadId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Update Mail Ledger classification",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1550,
+          720
+        ]
+      },
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "cronExpression",
+                "expression": "58 7 * * *"
+              }
+            ]
+          }
+        },
+        "name": "Daily reply status refresh",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          160,
+          980
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "source",
+                "keyValue": "imap"
+              },
+              {
+                "keyName": "replyStatus",
+                "keyValue": "awaiting_reply"
+              }
+            ]
+          },
+          "returnAll": true
+        },
+        "name": "Get IMAP awaiting replies",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          390,
+          980
+        ],
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "aggregate": "aggregateAllItemData",
+          "destinationFieldName": "messages",
+          "options": {}
+        },
+        "name": "Aggregate IMAP awaiting replies",
+        "type": "n8n-nodes-base.aggregate",
+        "typeVersion": 1,
+        "position": [
+          620,
+          980
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "http://imap-status-tracker:8080/internal/reply-status",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ items: ($json.messages || []).map(m => ({ source: m.imapSource, rfcMessageId: m.rfcMessageId })) }) }}",
+          "options": {}
+        },
+        "name": "Check IMAP Sent replies",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          850,
+          980
+        ],
+        "onError": "continueErrorOutput"
+      },
+      {
+        "parameters": {
+          "fieldToSplitOut": "items",
+          "options": {}
+        },
+        "name": "Split IMAP reply statuses",
+        "type": "n8n-nodes-base.splitOut",
+        "typeVersion": 1,
+        "position": [
+          1080,
+          980
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const lookup = new Map($items('Get IMAP awaiting replies').map(item => [`${item.json.imapSource}:${item.json.rfcMessageId}`, item.json]));\nreturn items.filter(item => item.json?.answered).map(item => {\n  const reply = item.json;\n  const original = lookup.get(`${reply.source}:${reply.rfcMessageId}`);\n  if (!original) return null;\n  return {json:{messageKey:original.messageKey,replyStatus:'answered',replyMessageId:reply.replyMessageId||'',answeredAt:reply.answeredAt||$now.toUTC().toISO(),matchConfidence:reply.matchConfidence||'header'}};\n}).filter(Boolean);"
+        },
+        "name": "Normalize confirmed IMAP replies",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1300,
+          980
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "messageKey",
+                "keyValue": "={{$json.messageKey}}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "value": {},
+            "schema": [
+              {
+                "displayName": "answeredAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "bodyPreview",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "briefDate",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedReason",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "firstSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromEmail",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromName",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "imapSource",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastBriefedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "mailbox",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "matchConfidence",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "messageKey",
+                "required": false,
+                "defaultMatch": true,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "otherCategory",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "priority",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "providerMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "receivedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyRequired",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyStatus",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "rfcMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "source",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "subject",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "threadId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Mark IMAP replies answered",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1530,
+          980
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "source",
+                "keyValue": "gmail"
+              },
+              {
+                "keyName": "replyStatus",
+                "keyValue": "awaiting_reply"
+              }
+            ]
+          },
+          "returnAll": true
+        },
+        "name": "Get Gmail awaiting replies",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          390,
+          1160
+        ],
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "url": "={{\"https://gmail.googleapis.com/gmail/v1/users/me/threads/\"+$json.threadId+\"?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Date\"}}",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "oAuth2Api",
+          "options": {}
+        },
+        "name": "Read Gmail reply threads",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          650,
+          1160
+        ],
+        "credentials": {
+          "_comment": "Configure credentials in n8n before activation."
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "parameters": {
+          "jsCode": "const originals = $items('Get Gmail awaiting replies');\nreturn items.map((item, index) => {\n  const thread = item.json;\n  const original = originals[index]?.json;\n  if (!original || !thread.messages) return null;\n  const originalAt = DateTime.fromISO(original.receivedAt).toMillis();\n  const sent = thread.messages.find(message =>\n    Array.isArray(message.labelIds) && message.labelIds.includes('SENT') &&\n    message.id !== original.providerMessageId &&\n    Number(message.internalDate || 0) > originalAt\n  );\n  if (!sent) return null;\n  const headers = Object.fromEntries((sent.payload?.headers || []).map(h => [h.name.toLowerCase(), h.value]));\n  return {json:{messageKey:original.messageKey,replyStatus:'answered',replyMessageId:sent.id||headers['message-id']||'',answeredAt:DateTime.fromMillis(Number(sent.internalDate)).toUTC().toISO(),matchConfidence:'gmail_thread'}};\n}).filter(Boolean);"
+        },
+        "name": "Normalize confirmed Gmail replies",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          890,
+          1160
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "messageKey",
+                "keyValue": "={{$json.messageKey}}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "value": {},
+            "schema": [
+              {
+                "displayName": "answeredAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "bodyPreview",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "briefDate",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "closedReason",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "firstSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromEmail",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "fromName",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "imapSource",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastBriefedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "lastSeenAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "mailbox",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "matchConfidence",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "messageKey",
+                "required": false,
+                "defaultMatch": true,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "otherCategory",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "priority",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "providerMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "receivedAt",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "date",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyRequired",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "replyStatus",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "rfcMessageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "source",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "subject",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "displayName": "threadId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Mark Gmail replies answered",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1140,
+          1160
+        ]
+      },
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "cronExpression",
+                "expression": "5 8 * * *"
+              }
+            ]
+          }
+        },
+        "name": "Daily executive Mail Brief",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          160,
+          1320
+        ]
+      },
+      {
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "name": "targetDate",
+                "value": "={{$now.setZone(\"Europe/Moscow\").minus({days: 1}).toFormat(\"yyyy-MM-dd\")}}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "name": "Prepare render date",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          160,
+          1400
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "briefDate",
+                "keyValue": "={{$json.targetDate}}"
+              }
+            ]
+          },
+          "returnAll": true
+        },
+        "name": "Get classified daily messages",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          390,
+          1400
+        ],
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "aggregate": "aggregateAllItemData",
+          "destinationFieldName": "messages",
+          "options": {}
+        },
+        "name": "Aggregate classified daily messages",
+        "type": "n8n-nodes-base.aggregate",
+        "typeVersion": 1,
+        "position": [
+          620,
+          1400
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "get",
+          "dataTableId": {
+            "__rl": true,
+            "value": "Iwldh7bf1YfkjhqF",
+            "mode": "list",
+            "cachedResultName": "RI Assistant Mail Ledger"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyName": "replyStatus",
+                "keyValue": "awaiting_reply"
+              }
+            ]
+          },
+          "returnAll": true
+        },
+        "name": "Get Awaiting Reply",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          850,
+          1400
+        ],
+        "alwaysOutputData": true
+      },
+      {
+        "parameters": {
+          "jsCode": "const health=$getWorkflowStaticData('global').sourceHealth||{};\nconst checkDay=$now.setZone('Europe/Moscow').toISODate();\nconst warnings=['Gmail','IMAP'].flatMap(source=>{\n  const h=health[source];\n  if(!h || h.date!==checkDay) return ['Источник '+source+' не подтвердил сбор за сегодня — данные брифа неполные.'];\n  if(!h.ok) return [(h.failed?.length ? h.failed.join(', ') : source)+' недоступен — данные брифа неполные.'];\n  return [];\n});\nconst targetDate=$node['Prepare render date'].json.targetDate;\nconst daily=(($items('Aggregate classified daily messages')[0]?.json?.messages)||[]).filter(m=>m?.messageKey);\nconst awaiting=items.map(item=>item.json).filter(m=>m?.messageKey&&m.briefDate!==targetDate);\nconst date=DateTime.fromFormat(targetDate,'yyyy-MM-dd').setLocale('ru').toFormat('d MMMM');\nconst clean=value=>String(value??'')\n  .replace(/<[^>]*>/g,' ')\n  .replace(/\b[w.+-]+@[w.-]+.w+\b/gi,' ')\n  .replace(/s*[/|]+s*/g,' — ')\n  .replace(/s+/g,' ')\n  .replace(/^[s,;:·—–-]+|[s,;:·—–-]+$/g,'')\n  .trim();\nconst sourceLabel=mail=>{\n  const raw=String(mail.mailbox||mail.source||'').toLowerCase();\n  if(raw.includes('gmail')) return 'Gmail';\n  if(raw.includes('yandex')||raw.includes('ya.ru')) return 'Yandex';\n  if(raw.includes('mail.ru')) return 'Mail.ru';\n  return '';\n};\nconst status=mail=>mail.replyStatus==='answered'\n  ? 'Уже отвечено'\n  : mail.replyRequired==='required' ? 'Нужен ответ' : 'Действий не требуется';\nconst summary=mail=>{\n  const text=clean(mail.bodyPreview);\n  const subject=clean(mail.subject);\n  if(!text||text.toLocaleLowerCase()===subject.toLocaleLowerCase()) return '';\n  return text.length>160 ? text.slice(0,157).trimEnd()+'…' : text;\n};\nconst describe=(mail,index)=>{\n  const sender=clean(mail.fromName)||'Отправитель не указан';\n  const subject=clean(mail.subject)||'Без темы';\n  const detail=summary(mail);\n  const source=sourceLabel(mail);\n  return [(index+1)+'. '+sender+' — '+subject,detail&&'   '+detail,'   '+status(mail)+(source ? ' · '+source : '')].filter(Boolean).join('\\n');\n};\nconst limited=rows=>rows.slice(0,6).map(describe).join('\\n\\n')+(rows.length>6?'\\n\\nЕщё '+(rows.length-6):'');\nconst important=daily.filter(m=>m.priority==='important');\nconst medium=daily.filter(m=>m.priority==='medium');\nconst other=daily.filter(m=>m.priority==='other');\nconst counts=other.reduce((acc,mail)=>{\n  const key=['newsletter','notification','advertising'].includes(mail.otherCategory)?mail.otherCategory:'other';\n  acc[key]=(acc[key]||0)+1;\n  return acc;\n},{});\nconst otherLabels={newsletter:'Рассылки',notification:'Уведомления',advertising:'Реклама',other:'Прочее'};\nconst otherText=Object.entries(otherLabels).filter(([key])=>counts[key]).map(([key,label])=>label+' — '+counts[key]).join(' · ')||'Нет новых писем.';\nconst sections=['Почта за '+date];\nif(warnings.length) sections.push(warnings.join('\\n'));\nif(!daily.length&&!warnings.length) sections.push('Новых писем за вчера нет.');\nsections.push(important.length?'ВАЖНОЕ · '+important.length+'\\n\\n'+limited(important):'ВАЖНОЕ · 0');\nsections.push(medium.length?'СРЕДНЕЕ · '+medium.length+'\\n\\n'+limited(medium):'СРЕДНЕЕ · 0');\nsections.push(awaiting.length?'ОЖИДАЕТ ОТВЕТА · '+awaiting.length+'\\n\\n'+limited(awaiting):'ОЖИДАЕТ ОТВЕТА · нет открытых писем');\nsections.push('ПРОЧЕЕ\\n'+otherText);\nconst escapeHtml=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nreturn [{json:{text:escapeHtml(sections.join('\\n\\n'))}}];\r\n"
+        },
+        "name": "Format executive Mail Brief",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1100,
+          1400
+        ]
+      },
+      {
+        "name": "Record Gmail failure",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          800,
+          900
+        ],
+        "parameters": {
+          "jsCode": "const s=$getWorkflowStaticData('global'); const d=$now.setZone('Europe/Moscow').toISODate(); s.sourceHealth=s.sourceHealth||{}; s.sourceHealth['Gmail']={date:d,ok:false}; return [];"
+        }
+      },
+      {
+        "name": "Record IMAP failure",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          800,
+          1100
+        ],
+        "parameters": {
+          "jsCode": "const s=$getWorkflowStaticData('global'); const d=$now.setZone('Europe/Moscow').toISODate(); s.sourceHealth=s.sourceHealth||{}; s.sourceHealth['IMAP']={date:d,ok:false}; return [];"
+        }
+      },
+      {
+        "name": "Record Gmail collection",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          600,
+          700
+        ],
+        "parameters": {
+          "jsCode": "const s=$getWorkflowStaticData('global'), d=$now.setZone('Europe/Moscow').toISODate();\ns.sourceHealth=s.sourceHealth||{};\nconst failed=items.flatMap(i=>i.json.errorSources||[]);\nconst previous=s.sourceHealth[\"Gmail\"];\ns.sourceHealth[\"Gmail\"]={date:d,ok:failed.length===0 && !(previous?.date===d && previous.ok===false),failed};\nreturn items;"
+        }
+      },
+      {
+        "name": "Record IMAP collection",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          600,
+          800
+        ],
+        "parameters": {
+          "jsCode": "const s=$getWorkflowStaticData('global'), d=$now.setZone('Europe/Moscow').toISODate();\ns.sourceHealth=s.sourceHealth||{};\nconst failed=items.flatMap(i=>i.json.errorSources||[]);\nconst previous=s.sourceHealth[\"IMAP\"];\ns.sourceHealth[\"IMAP\"]={date:d,ok:failed.length===0 && !(previous?.date===d && previous.ok===false),failed};\nreturn items;"
+        }
+      }
+    ],
+    "connections": {
+      "Parse mail classification": {
+        "main": [
+          {
+            "node": "Update Mail Ledger classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Keep Gmail messages from yesterday": {
+        "main": [
+          {
+            "node": "Upsert Mail Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize Yandex message": {
+        "main": [
+          {
+            "node": "Upsert Mail Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Prepare target date": {
+        "main": [
           {
             "node": "Get yesterday messages",
             "type": "main",
             "index": 0
           }
         ]
-      ]
-    },
-    "Get yesterday messages": {
-      "main": [
-        [
+      },
+      "Daily reply status refresh": {
+        "main": [
+          {
+            "node": "Get IMAP awaiting replies",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Gmail awaiting replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Fetch IMAP metadata": {
+        "main": [
+          {
+            "node": "Record IMAP collection",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record IMAP failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize confirmed IMAP replies": {
+        "main": [
+          {
+            "node": "Mark IMAP replies answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Daily collection schedule": {
+        "main": [
+          {
+            "node": "List Gmail messages",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch IMAP metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Aggregate IMAP awaiting replies": {
+        "main": [
+          {
+            "node": "Check IMAP Sent replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Daily executive Mail Brief": {
+        "main": [
+          {
+            "node": "Prepare render date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Check IMAP Sent replies": {
+        "main": [
+          {
+            "node": "Split IMAP reply statuses",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record IMAP failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize rinat.fsin@mail.ru": {
+        "main": [
+          {
+            "node": "Upsert Mail Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Split IMAP records": {
+        "main": [
+          {
+            "node": "Normalize IMAP records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize Gmail message": {
+        "main": [
+          {
+            "node": "Keep Gmail messages from yesterday",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Daily Mail Brief schedule": {
+        "main": [
+          {
+            "node": "Prepare target date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Split Gmail message IDs": {
+        "main": [
+          {
+            "node": "Read Gmail metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get Awaiting Reply": {
+        "main": [
+          {
+            "node": "Format executive Mail Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "List Gmail messages": {
+        "main": [
+          {
+            "node": "Record Gmail collection",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record Gmail failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize confirmed Gmail replies": {
+        "main": [
+          {
+            "node": "Mark Gmail replies answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize IMAP records": {
+        "main": [
+          {
+            "node": "Upsert Mail Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get classified daily messages": {
+        "main": [
+          {
+            "node": "Aggregate classified daily messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Split IMAP reply statuses": {
+        "main": [
+          {
+            "node": "Normalize confirmed IMAP replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get IMAP awaiting replies": {
+        "main": [
+          {
+            "node": "Aggregate IMAP awaiting replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Classify and format brief": {
+        "main": [
+          {
+            "node": "Parse mail classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Read Gmail reply threads": {
+        "main": [
+          {
+            "node": "Normalize confirmed Gmail replies",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record Gmail failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Normalize rshaidi@mail.ru": {
+        "main": [
+          {
+            "node": "Upsert Mail Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Aggregate classified daily messages": {
+        "main": [
+          {
+            "node": "Get Awaiting Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Prepare render date": {
+        "main": [
+          {
+            "node": "Get classified daily messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get Gmail awaiting replies": {
+        "main": [
+          {
+            "node": "Read Gmail reply threads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Get yesterday messages": {
+        "main": [
           {
             "node": "Aggregate messages",
             "type": "main",
             "index": 0
           }
         ]
-      ]
-    },
-    "Aggregate messages": {
-      "main": [
-        [
+      },
+      "Read Gmail metadata": {
+        "main": [
+          {
+            "node": "Normalize Gmail message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record Gmail failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      },
+      "Aggregate messages": {
+        "main": [
           {
             "node": "Classify and format brief",
             "type": "main",
             "index": 0
           }
         ]
-      ]
-    },
-    "Classify and format brief": {
-      "main": [
-        [
+      },
+      "Format executive Mail Brief": {
+        "main": [
           {
             "node": "Send Mail Brief to RI Assistant",
             "type": "main",
             "index": 0
           }
         ]
-      ]
-    },
-    "Send Mail Brief to RI Assistant": {
-      "main": [
-        [
+      },
+      "Record Gmail collection": {
+        "main": [
           {
-            "node": "Remove sent rows",
+            "node": "Split Gmail message IDs",
             "type": "main",
             "index": 0
           }
         ]
-      ]
-    },
-    "Keep Gmail messages from yesterday": {
-      "main": [
-        [
+      },
+      "Record IMAP collection": {
+        "main": [
           {
-            "node": "Store message metadata",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        []
-      ]
-    },
-    "IMAP — Yandex IMAP account": {
-      "main": [
-        [
-          {
-            "node": "Normalize Yandex message",
+            "node": "Split IMAP records",
             "type": "main",
             "index": 0
           }
         ]
-      ]
-    }
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Rinat Shaidi",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "workflowId": "AMQW0ZBBPVh1Lkx2",
+        "event": "activated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      },
+      {
+        "workflowId": "AMQW0ZBBPVh1Lkx2",
+        "event": "deactivated",
+        "userId": "4c391bc9-9079-4cc7-a49f-32d1c040ca37"
+      }
+    ]
   },
-  "settings": {
-    "executionOrder": "v1"
-  }
+  "_exportNote": "Sanitized production snapshot. Configure n8n credentials and RI_TELEGRAM_CHAT_ID before activation."
 }

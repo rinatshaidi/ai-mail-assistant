@@ -1,57 +1,27 @@
-[Back to main README](../README.md) | [Docs Guide](README.md) | [Architecture](architecture.md) | [Security](security.md) | [Roadmap](project-roadmap.md)
+[Back to main README](../README.md)
 
-# AI Mail Assistant Deployment Overview
+# Deployment notes
 
-## Scope
+This repository is a sanitized reference for the RI Executive Assistant production layout. It is not a copy-paste production deployment.
 
-This document explains the runtime shape that is confirmed by the public-safe workflow.
+## Services
 
-It is not a production runbook.
+- `ri-assistant-core` runs from `ri-assistant-core/compose.yaml` with no published port.
+- n8n runs separately and owns Telegram, Google Calendar, Gmail/IMAP and OpenAI credentials.
+- Mail state is stored in n8n Data Tables; Google Sheets is not required by the active assistant workflows.
+- The IMAP status tracker is an isolated component.
 
-## What A Working Runtime Needs
+## Safe setup order
 
-The public-safe workflow shows that AI Mail Assistant needs:
+1. Deploy `ri-assistant-core` with a generated `RI_ASSISTANT_CORE_KEY` and a project-scoped OpenAI API key in a private `.env` file.
+2. Configure private n8n credentials for Telegram, Google Calendar, Gmail, IMAP and OpenAI.
+3. Import the three sanitized snapshots in `n8n/`.
+4. Configure Data Tables for mail classification, source health and awaiting replies.
+5. Set 08:00 and 08:05 Moscow schedules.
+6. Validate Telegram text, Telegram voice, calendar read/create/update/cancel, and each available mail source before activation.
 
-- an `n8n` instance;
-- three IMAP credentials for the inbox triggers;
-- an `OpenAI` credential;
-- a `Telegram Bot` credential;
-- a `Google Sheets OAuth2` credential.
+## Operational rule
 
-## Runtime Values In The Sanitized Workflow
+If Gmail or an IMAP source becomes unavailable, reconnect only its credential and keep the remaining brief sources running. A source failure must be visible in the brief; it must not be reported as an empty inbox.
 
-The workflow also expects safe runtime mapping for values such as:
-
-- `MAIL_AGENT_TELEGRAM_CHAT_ID`
-- `REPLACE_WITH_GOOGLE_SHEET_ID`
-- `REPLACE_WITH_SHEET_NAME`
-
-These placeholders are safe to publish. Real values are not.
-
-## Safe Setup Order
-
-1. Create the needed credentials inside `n8n`.
-2. Import the sanitized workflow from `n8n/`.
-3. Replace placeholders in a private local environment.
-4. Check Google Sheets mapping before activation.
-5. Keep the workflow inactive until credential mapping and manual validation are complete.
-
-## What This Public Repo Does Not Include
-
-- mailbox login values;
-- IMAP host details tied to private accounts;
-- sheet IDs or live URLs;
-- deployment scripts;
-- infrastructure-as-code;
-- CI/CD files;
-- production environment variables.
-
-## Important Note
-
-The workflow in this repository is useful for review and controlled import work.
-
-It is not a drop-in production workflow, because private mailbox and destination values are intentionally not published.
-
-## Best Next Improvement
-
-The most useful next deployment improvement would be a safe import checklist with placeholders only.
+Do not publish `.env`, n8n credentials, calendar IDs, mailbox identifiers, webhook URLs, chat IDs, execution records, private backups or email data.
